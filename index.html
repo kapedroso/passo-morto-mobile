@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#081817"><title>Passo Morto · Farmácia</title><link rel="stylesheet" href="style.css"></head>
+<body><main>
+<header class="king-hud">
+ <div class="identity"><div class="crest" aria-hidden="true"><b class="cross">✚</b><i class="crest-lock"></i></div><div><small id="level-number">FASE 01</small><h1 id="map-title">Farmácia</h1></div></div>
+ <section class="mission" aria-label="Objetivo da fase"><i class="hud-icon sight" aria-hidden="true"></i><div><small>Objetivo</small><strong id="objective">Alcance a saída</strong></div><div id="clue-track" aria-hidden="true" hidden></div><button id="consult-clues" type="button" aria-label="Consultar pistas" aria-haspopup="dialog" aria-controls="paper-reader" hidden><span class="wide-hud-label">Consultar pistas</span><span class="compact-hud-label">Pistas</span></button></section>
+ <div class="tools"><button id="choose" aria-label="Escolher fase"><i class="hud-icon phases" aria-hidden="true"></i><span>Fases</span></button><button id="sound" aria-label="Ativar som" aria-pressed="false"><i class="hud-icon audio-icon" aria-hidden="true"></i><span>Som <b id="sound-state">OFF</b></span></button><button id="fullscreen" type="button" hidden aria-label="Tela cheia" title="Tela cheia" aria-pressed="false"><i class="screen-icon" aria-hidden="true"></i><span>Tela cheia</span></button><button id="pause" aria-label="Pausar">Ⅱ</button></div>
+</header>
+<div id="screen-feedback" role="status" hidden></div>
+<section class="play" id="field"><div class="hud-rail">
+ <div class="stealth-strip"><div class="sense"><i class="hud-icon steps" aria-hidden="true"></i><span>Percepção</span><div id="awareness" role="meter" aria-label="Quanto os zumbis percebem seus passos" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div></div>
+ <div class="situation"><i id="lamp" aria-hidden="true">!</i><span id="state">Em silêncio</span></div></div>
+ <div class="mobile-stats"><span id="mobile-counter">0 despertos</span><span id="mobile-flare-stock">Sinal 1/1</span></div>
+ <div class="field-readouts"><div id="clock" hidden><i class="hud-icon timer" aria-hidden="true"></i><span id="clock-label" class="wide-hud-label"></span><span id="clock-label-short" class="compact-hud-label"></span><strong id="clock-value"></strong></div><div id="cycle" hidden></div>
+ <aside class="lead" aria-labelledby="lead-label"><button id="lead-toggle" aria-expanded="true" aria-controls="lead-body"><i class="hud-icon note-icon" aria-hidden="true"></i><small id="lead-label">Pista atual</small><span aria-hidden="true" class="fold"></span></button>
+ <div id="lead-body"><span id="current-lead" aria-live="polite" aria-atomic="true"></span><div id="hint-shop" hidden><small id="hint-wallet"></small><div><button type="button"></button><button type="button"></button><button type="button"></button></div></div></div></aside></div>
+ </div><div class="arena"><canvas tabindex="0" aria-label="Fase na farmácia. Use WASD ou as setas para andar. Shift para correr e segure Espaço para escapar de um agarrão."></canvas>
+<div id="mobile-controls" aria-label="Controles de toque">
+ <p id="mobile-move-tip">Arraste no chão para andar</p>
+ <div id="stick" hidden aria-hidden="true"><i></i></div>
+ <div class="thumb-actions" role="group" aria-label="Ações">
+  <button id="mobile-use" type="button"><span class="hand-icon" aria-hidden="true">✋︎</span><span id="use-label">Interagir</span></button>
+  <button id="crouch" type="button" aria-pressed="false">Abaixar</button>
+  <button id="whistle" type="button">Assobiar</button>
+  <button id="mobile-flare" type="button" hidden aria-label="Disparar sinalizador">Sinal.</button>
+  <button id="run" type="button" aria-label="Segure para correr">Correr</button>
+ </div>
+</div>
+<div id="rail-status" hidden><canvas id="rail-status-art" width="18" height="18" aria-hidden="true"></canvas><span id="rail-status-text" role="status"></span></div>
+<div id="hint" role="status"></div>
+<button id="interact" hidden></button>
+<section id="mechanism" aria-label="Mecanismo" hidden>
+<div class="mechanism-head"><strong id="mechanism-title"></strong><button id="leave" aria-label="Largar mecanismo">Largar ×</button></div>
+<div id="trial-tools" hidden><canvas id="catalog-tape" width="196" height="120" role="img" hidden></canvas><p id="trial-instruction"></p><output id="trial-reading"></output><p id="trial-status"></p><div id="trial-buttons"></div></div><div id="lock-tools"><p>Aperte quando o ponteiro entrar na faixa clara.</p><div class="pin-track"><i id="target-zone"></i><i id="needle"></i></div><button id="pin">Firmar pino · E</button><span id="lock-feedback" role="status"></span></div>
+<div id="circuit-tools"><p>Gire as quatro curvas para levar a corrente até o motor.</p><div class="wiring"><span>Entrada →</span><div id="tiles"><button aria-label="Girar peça 1"></button><button aria-label="Girar peça 2"></button><button aria-label="Girar peça 3"></button><button aria-label="Girar peça 4"></button></div><span>→ Motor</span></div><small>Toque nas peças ou use 1–4.</small></div>
+</section>
+</div><div class="cover" id="cover" hidden><div><small>PASSO MORTO</small><h2 id="coverTitle"></h2><p id="detail"></p><nav id="level-list" aria-label="Escolher fase" hidden></nav><button id="resume">Continuar</button><a id="other" href="?fase=2">Ir à lavanderia</a><button id="retry" class="secondary">Recomeçar</button></div></div></section>
+<footer><div class="readout"><span id="counter">0 despertos</span><span id="flare-stock" title="Uma carga por fase. Use durante um agarrão.">Sinalizador 1/1</span></div><div class="keys"><kbd>WASD</kbd> / <kbd>↑↓←→</kbd> andar <kbd>C</kbd> abaixar <kbd>R</kbd> assobiar <kbd>Shift</kbd> correr <kbd>Espaço</kbd> soltar <kbd>F</kbd> sinalizador</div></footer>
+
+</main>
+<dialog id="rotate-device" aria-labelledby="rotate-title" aria-describedby="rotate-info">
+ <i class="phone-shape" aria-hidden="true"></i><h2 id="rotate-title">Gire o celular</h2>
+ <p id="rotate-info">Deite a tela para jogar.</p>
+</dialog>
+<dialog id="paper-reader" aria-labelledby="paper-title" aria-describedby="paper-text">
+ <article class="paper-object">
+  <div class="paper-binding" aria-hidden="true"></div>
+  <div class="paper-page">
+   <header class="paper-letterhead"><span class="paper-mark" aria-hidden="true">PM</span><span id="paper-origin"></span></header>
+   <h2 id="paper-title"></h2><nav id="journal-list" aria-label="Pistas encontradas" hidden></nav>
+   <div class="paper-entry"><small id="paper-field" hidden>Material guardado</small><p id="paper-text"></p></div>
+   <div id="paper-location" hidden><small>Gaveta</small><strong></strong></div>
+   <dl id="paper-voltages" hidden></dl>
+   <section id="paper-evidence" hidden aria-label="Fotografias da pista">
+    <figure id="found-print"><canvas width="240" height="160"></canvas><figcaption></figcaption></figure>
+    <figure id="next-print"><canvas width="360" height="240"></canvas><figcaption></figcaption></figure>
+   </section>
+   <div class="paper-signoff"><span id="paper-signature"></span><span class="paper-stamp" id="paper-stamp"></span></div>
+  </div>
+ </article>
+ <button type="button" id="journal-back" hidden>Voltar às pistas</button>
+ <button type="button" id="put-paper-away" autofocus>Voltar à sala <span aria-hidden="true">↵</span></button>
+</dialog>
+<script src="world.js"></script><script src="foreground.js"></script><script src="assets/quadros.js"></script><script src="game.js"></script></body></html>
