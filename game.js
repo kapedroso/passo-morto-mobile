@@ -716,7 +716,10 @@ function overlay(){
  el('cover').classList.toggle('choosing-phase',choosing);
  el('cover').hidden=!paused&&!end;if(el('cover').hidden)return;
  clearInput();el('coverTitle').textContent=end?(game.outcome==='won'?'Você saiu.':'A horda te pegou.'):'Em pausa';
- el('detail').textContent=end?(game.outcome==='won'?'Você saiu em '+Math.floor(game.elapsed)+' s · '+game.zombies.filter(z=>z.ever).length+' zumbis acordados.':'Quando for agarrada, segure Espaço para escapar ou use seu único sinalizador.'):'Os corredores podem esperar.';
+ const lossControl=matchMedia('(any-pointer:coarse)').matches
+  ?'Se for agarrada, segure “Soltar” para escapar ou toque em “Sinal.” para disparar o sinalizador.'
+  :'Se for agarrada, segure Espaço para escapar ou aperte F para disparar o sinalizador.';
+ el('detail').textContent=end?(game.outcome==='won'?'Você saiu em '+Math.floor(game.elapsed)+' s · '+game.zombies.filter(z=>z.ever).length+' zumbis acordados.':lossControl):'Os corredores podem esperar.';
  if(game.outcome==='won'){
   const awakened=game.zombies.filter(z=>z.ever&&!z.route&&!z.quietRise).length;
   const stars=1+Number(!game.grabs)+Number(awakened<=2);
