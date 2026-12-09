@@ -1,10 +1,11 @@
 "use strict";
 
-// The artwork contains landmarks only. Paths, pins and progress stay interactive.
+// The ink trail is part of the paper. Phase markers and progress stay interactive.
 const routeSheets=[
- {id:1,name:'Da Farmácia aos trilhos',image:'assets/rota/folha-01.webp',width:887,height:1774,
-  pins:[[1,25.3,15.8],[2,74.3,15.8],[3,76.3,31.8],[4,25.5,31.8],[5,26.8,46.6],[6,74.6,46.2],[7,74.3,60.5],[8,26.5,60.5],[9,25.1,75.6],[10,74.8,75.8],[11,63.3,94.4]],
-  track:[[5.5,15.8],1,2,[95.6,16.8],[95.6,30.6],3,4,[4.6,32.9],[4.6,45.8],5,6,[96.6,47],[96.6,59.6],7,8,[4,61.4],[4,74.3],9,10,[64.5,78.6],[39,79.9],[30,85],[31.4,91.8],[43.9,93.7],11,[63.3,100]],exit:[63.3,100]}
+ {id:1,name:'Da Farmácia aos trilhos',image:'assets/rota/folha-01-demonstracao.webp',width:1102,height:836,crop:[0,99,1671,941],bakedTrail:true,
+  pins:[[1,14.44,31.70],[2,33.30,32.65],[3,60.62,29.90],[4,78.76,34.57],
+    [5,85.75,59.21],[6,65.79,60.77],[7,44.10,61.36],[8,19.15,61.36],
+    [9,15.43,86.00],[10,44.30,86.48],[11,78.49,87.08]],exit:[99,86]}
 ];
 const routeObjectives={
  1:'Alcance a saída',2:'Abra o armário ↖',3:'Leia o diário do operador',
@@ -74,7 +75,13 @@ const routeMap=(()=>{
   const paper=document.createElement('img');
   paper.className='route-paper';paper.src=sheet.image;paper.alt='';paper.draggable=false;
   board.style.aspectRatio=sheet.width+' / '+sheet.height;
-  board.replaceChildren(paper,routeLine(sheet));markerNodes=new Map();
+  board.style.setProperty('--sheet-ratio',sheet.width/sheet.height);
+  board.classList.toggle('has-paper-crop',Boolean(sheet.crop));
+  if(sheet.crop){
+   const [x,y,width,height]=sheet.crop;
+   Object.assign(paper.style,{left:(-100*x/sheet.width)+'%',top:(-100*y/sheet.height)+'%',width:(100*width/sheet.width)+'%',height:(100*height/sheet.height)+'%'});
+  }
+  board.replaceChildren(paper,...(sheet.bakedTrail?[]:[routeLine(sheet)]));markerNodes=new Map();
   for(const [n,x,y] of sheet.pins){
    const stage=byNumber.get(n),best=campaign.best(n),allowed=stageAllowed(n);
    const pin=document.createElement('button');
@@ -102,24 +109,26 @@ const routeMap=(()=>{
    next?'A próxima folha ainda não foi encontrada.':
    sheetFound(sheet.id+1)?'Mapa encontrado. Este é o último trecho disponível.':'A rota segue além desta folha.';
  }
- function showCard(stage,pin){
+ function showCard(stage,pin,focus=true){
   selectedPin?.setAttribute('aria-pressed','false');selectedPin=pin;
   pin.setAttribute('aria-pressed','true');
   const allowed=stageAllowed(stage.number),best=campaign.best(stage.number);
+  card.dataset.stage=stage.number;
   get('route-card-kicker').textContent='Fase '+num(stage.number);
-  get('route-card-title').textContent=stage.title;
+  get('route-card-title').textContent=num(stage.number)+' · '+stage.title;
   art.hidden=!allowed;
+  get('route-card-frame').hidden=!allowed;
   if(allowed){art.src=roomArt(stage);art.alt='Cenário de '+stage.title}
   else{art.removeAttribute('src');art.alt=''}
   get('route-card-goal').hidden=!allowed;
   get('route-card-objective').textContent=routeObjectives[stage.number]??stage.investigation?.intro??stage.challenge?.brief??'';
   const preceding=byNumber.get(stage.number-1);
-  get('route-card-status').textContent=allowed?(best?'Melhor resultado · '+'★'.repeat(best)+'☆'.repeat(3-best):'Fase disponível.'):
+  get('route-card-status').textContent=allowed?(best?'Melhor resultado · '+'★'.repeat(best)+'☆'.repeat(3-best):''):
    'Conclua '+(preceding?.title??'a fase anterior')+' para liberar este local.';
   play.hidden=!allowed;
   if(allowed)play.href=stageUrl(stage.number);else play.removeAttribute('href');
   placeholder.hidden=true;shade.hidden=false;card.hidden=false;card.scrollTop=0;
-  cardBack.focus({preventScroll:true});
+  if(focus)cardBack.focus({preventScroll:true});
  }
  function hideCard(restoreFocus=true){
   card.hidden=true;shade.hidden=true;placeholder.hidden=false;
@@ -153,7 +162,10 @@ const routeMap=(()=>{
    returnFocus=document.activeElement;opened=true;root.hidden=false;main.inert=true;
    const wanted=sheetOf.get(current);
    if(!scrollMemory.has(sheet.id)&&wanted&&sheetAllowed(wanted.id))sheet=wanted;
-   hideCard(false);renderSheet();placeScroll(true);back.focus({preventScroll:true});
+   hideCard(false);renderSheet();placeScroll(true);
+   const pin=markerNodes.get(current);
+   if(pin)showCard(byNumber.get(current),pin,false);
+   back.focus({preventScroll:true});
   }else{
    rememberScroll();hideCard(false);opened=false;root.hidden=true;main.inert=false;
    returnFocus?.focus({preventScroll:true});returnFocus=null;

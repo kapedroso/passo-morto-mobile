@@ -1907,7 +1907,7 @@ function showEvidence(page){
   found.querySelector('figcaption').textContent='Pino encaixado e placa liberada';return;
  }
  const previous=!workshop&&viewing&&index>0&&!page.direct?level.photos[index-1]:null;
- if(page.kind==='observation'){
+ if(page.kind==='observation'||page.kind==='route-sheet'){
   const hasRaster=Boolean(page.raster||page.crop);
   next.hidden=true;found.hidden=!hasRaster;panel.hidden=!hasRaster;
   if(hasRaster){
