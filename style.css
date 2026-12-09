@@ -472,9 +472,10 @@ body:has(#lead-body:not([hidden])) #ftue{visibility:hidden}
  .floor-hud #lead-toggle{min-height:42px}
  .floor-hud #lead-body{width:min(360px,60vw)}
  .floor-hud #lead-toggle .hud-icon{display:none}
- #flashlight-tap{left:6px;bottom:69px;min-height:42px;font-size:11px}
+ #flashlight-tap{left:169px;bottom:6px;min-height:42px;font-size:11px}
  #flashlight-tap kbd{display:none}
- #mobile-move-tip{left:117px;bottom:7px}
+ #mobile-move-tip{left:169px;bottom:7px}
+ .arena:has(#hint:not(:empty),#flashlight-tap:not([hidden])) #mobile-move-tip{visibility:hidden}
  #ftue-spot-note{width:min(310px,calc(100vw - 18px))}
  #ftue-spot-note h2{font-size:17px}
  #ftue-spot-note p{font-size:11px}
@@ -483,7 +484,6 @@ body:has(#lead-body:not([hidden])) #ftue{visibility:hidden}
 @media(any-pointer:coarse) and (orientation:landscape) and (max-height:340px){
  .hud-rail{min-height:30px}
  .floor-hud{--dial:38px}
- #flashlight-tap{bottom:65px}
 }
 @media(prefers-reduced-motion:reduce){.noise-needle{transition:none}}
 

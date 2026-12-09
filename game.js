@@ -28,6 +28,11 @@ function imgLoad(img,src){return new Promise((ok,no)=>{img.onload=ok;img.onerror
 const roomFolder=['radio.jpg','oficina.jpg','arquivo.jpg','subestacao.jpg','estufa.jpg','terminal.jpg'].includes(level.image)?'assets/salas/':'assets/';
 const cargoStock=level.challenge?.crateStations?new Image():null;
 const artLoads=[imgLoad(bg,roomFolder+level.image),imgLoad(actors,'assets/atores-compactos.webp')];
+const flashlightArt=new Image(),flashlightFingers=new Image(),flashlightLayout=globalThis.EncaixeLanterna;
+if(flashlightLayout)artLoads.push(Promise.all([
+ imgLoad(flashlightArt,'assets/efeitos/lanterna-nativa.png?v=1'),
+ imgLoad(flashlightFingers,'assets/efeitos/lanterna-dedos.png?v=1')
+]).catch(()=>{}));
 let zombieArt=null;
 if(globalThis.ArteZumbis)artLoads.push(ArteZumbis.load().then(art=>{zombieArt=art}).catch(error=>console.warn('Variantes dos zumbis não carregaram; usando o atlas original.',error)));
 const baggageArt=level.challenge?.carts||level.challenge?.signal?new Image():null;
@@ -286,7 +291,7 @@ function createFtue(stage,dismissed,remember){
    if(index>=0&&!grate)grate={index,x,y,entry:edge(stage.grates[index],x,y)};
   }
  }
- function step(run,noticed){
+ function step(run,noticed,actualNotice=noticed){
   const thrown=run.cans.some(c=>c.flight)||run.pulses.some(w=>w.kind==='lure');
   if(thrown){
    if(run.pulses.some(w=>w.kind==='lure'))hasThrown=true;
@@ -305,7 +310,7 @@ function createFtue(stage,dismissed,remember){
   const p=run.player,[l,t,r,b]=stage.exit;
   const nearExit=Math.hypot(p.x-(l+r)/2,p.y-(t+b)/2)<=160;
   if(nearExit)return 'exit';
-  if(!lessonLamp&&walked>=34&&p.y>=743&&p.x<=295&&noticed<.37&&run.failFlashlight?.())lessonLamp=true;
+  if(!lessonLamp&&walked>=34&&p.y>=743&&p.x<=295&&actualNotice<.37&&run.failFlashlight?.())lessonLamp=true;
   if(lessonLamp&&run.flashlight?.failed)return 'flashlight';
   if(bodyTravel===null){
    if(walked<34)return 'walk';
@@ -350,7 +355,7 @@ function ftueLesson(step,touchUi,noticed){
   exit:[6,'Saia pela doca','A energia chegou ao motor. Atravesse a porta de metal sob a placa DOCA.']
  }[step];
 }
-function renderFtue(noticed=0){
+function renderFtue(noticed=0,actualNotice=noticed){
  if(!ftue)return;
  if(ftueReplay){
   ftueReplay.hidden=!ready||!paused||choosing||briefing||phoneEntry||game.outcome!=='play';
@@ -360,7 +365,7 @@ function renderFtue(noticed=0){
  if(!ready||!ftue.active||paused||portraitPhone.matches||game.outcome!=='play'||game.reading||game.grip||!coachLayer.hidden){
   ftuePanel.hidden=true;return;
  }
- const step=ftue.step(game,noticed);
+ const step=ftue.step(game,noticed,actualNotice);
  if(step==='flashlight')el('flashlight-tap').hidden=false;
  ftuePanel.dataset.step=step;
  const [n,title,copy]=ftueLesson(step,ftueIsTouch(),noticed);
@@ -1275,7 +1280,7 @@ function drawYardOperator(a,handOnly=false){
  }
  ctx.restore();
 }
-function drawPlayer(){
+function playerFigure(){
  const p=game.player;
  const service=game.service?.aligned&&game.service.age>0?game.service:null;
  let f=0,face=p.face;
@@ -1291,7 +1296,7 @@ function drawPlayer(){
   face=g.prone?-g.z.face:g.z.face;
  }
  else if(service?.kind==='yardSwitch'||service?.kind==='yardBrake'){
-  oval(p.x,p.y-4,28,7,'rgba(9,20,20,.55)');drawYardOperator(service);return;
+  return {f:1139,face:-1,service,yard:true};
  }
  else if(service){
   const t=service.age,reach=service.kind==='card'?1138:[1140,1138,1137][service.index];
@@ -1329,6 +1334,44 @@ function drawPlayer(){
   const bank=p.runAmount>=.73?1512:p.runAmount>=.24?1440:walk;
   f=bank?bank+view*24+Math.floor(p.stride*24):[0,4,6][view];
  }
+ return {f,face,service};
+}
+let playerFrame=null,playerLamp=null;
+const handIdle=[[-2,-21],[-7,-24],[9,-23],[8,-21],[9,-21],[10,-24],[9,-21],[9,-24]];
+function normalHand(f){return f>=1152&&f<1584?walkHandOffsets[f-1152]:handIdle[f]}
+function flashlightPose({f,face,service,yard}){
+ if(!flashlightLayout||!flashlightArt.naturalWidth)return null;
+ const p=game.player;
+ const busy=yard||service||game.grip||game.canAction||game.heldCan||game.flareFlash?.age<.28||p.shoveFinish;
+ const reg=!busy&&flashlightLayout.frames[f],view=reg?.view??p.dir,mirror=view==='side'?face:1;
+ const crouchHand=!busy&&view==='side'&&(f===188?[54,74]:f===172?[57,79]:null);
+ // Preserve the palms on the floor (and the existing prop grips) by clipping the light to her bag strap.
+ const hand=reg?.hand||crouchHand;
+ const [rx,ry]=hand||(view==='side'?[39,p.low>.65?73:58]:[38,p.low>.65?74:60]);
+ const [ax,ay]=flashlightLayout.anchor,hx=rx-ax,hy=ry-ay;
+ const cell=flashlightLayout.props[view],scale=PLAYER_SCALE;
+ const standing=f>=1152||f===0||f===4||f===6||f===-1;
+ const x=(standing?p.x:Math.round(p.x))+hx*scale*mirror,y=(standing?p.y:Math.round(p.y))+hy*scale;
+ const direction=Math.atan2(cell.aim[1],cell.aim[0]*mirror);
+ return {cell,x,y,mirror,reg,crouchHand,held:Boolean(hand),
+  source:{x:x+(cell.lens[0]-cell.grip[0])*scale*mirror,y:y+(cell.lens[1]-cell.grip[1])*scale,direction}};
+}
+function paintFlashlight(lamp,f){
+ const {cell:c,x,y,mirror,reg,crouchHand}=lamp;
+ const [sx,sy,w,h]=game.flashlight.lit?c.on:c.off,[gx,gy]=c.grip;
+ ctx.save();ctx.translate(x,y);ctx.scale(mirror*PLAYER_SCALE,PLAYER_SCALE);
+ ctx.drawImage(flashlightArt,sx,sy,w,h,-gx,-gy,w,h);
+ if(reg?.fingers&&flashlightFingers.naturalWidth){
+  const [u,v,fw,fh,left,top]=reg.fingers;
+  ctx.drawImage(flashlightFingers,u,v,fw,fh,left-reg.hand[0],top-reg.hand[1],fw,fh);
+ }else if(crouchHand){
+  const [hx,hy]=crouchHand;drawFrameDetail(f,hx-1,hy-1,2,3,-1,-1,2,3);
+ }
+ ctx.restore();
+}
+function drawPlayer(){
+ const p=game.player,{f,face,service,yard}=playerFrame??playerFigure();
+ if(yard){oval(p.x,p.y-4,28,7,'rgba(9,20,20,.55)');drawYardOperator(service);if(playerLamp)paintFlashlight(playerLamp,f);return}
  const scale=PLAYER_SCALE;
  const crawling=p.low*p.crawlBlend;
  const airborne=Math.max(0,Math.min(1,((p.stride%.5)-.32)/.18));
@@ -1340,6 +1383,7 @@ function drawPlayer(){
    (3.5+1.2*crawling+settle)*scale*shadowScale,'rgba(9,20,20,'+(.66-.4*settle)+')');
  }
  if(f===-1)drawCrawlingPlayer(p);else sprite(f,p.x,p.y,face,scale);
+ if(playerLamp)paintFlashlight(playerLamp,f);
  if(service?.kind==='card'&&service.contact){
   // The right edge stays between the thumb and forefinger as the arm retracts.
   const [hx,hy]=f===1138?[22,51]:f===1137?[28,49]:[35,52];
@@ -1350,8 +1394,7 @@ function drawPlayer(){
   drawFrameDetail(f,hx,hy-1,3,4,hx-48,hy-90,3,4);ctx.restore();
  }
  if(game.heldCan&&((f>=0&&f<8)||(f>=1152&&f<1584))&&!game.grip){
-  const hands=[[-2,-21],[-7,-24],[9,-23],[8,-21],[9,-21],[10,-24],[9,-21],[9,-24]];
-  const [x,y]=f>=1152?walkHandOffsets[f-1152]:hands[f];ctx.save();ctx.translate(p.x+x*scale*face,p.y+y*scale);ctx.rotate(-.32*face);
+  const [x,y]=normalHand(f);ctx.save();ctx.translate(p.x+x*scale*face,p.y+y*scale);ctx.rotate(-.32*face);
   paintCan(game.heldCan);ctx.restore();
  }
  if(game.grip?.prone)drawAnkleContact(game.grip,true);
@@ -2200,16 +2243,15 @@ function drawFigure(entity){
 }
 const scaledRoom=document.createElement('canvas');
 const landscapeTouch=matchMedia('(any-pointer:coarse) and (orientation:landscape)');
-let scaledSource=null,scaledBlood=null;
+let scaledSource=null,zombiesInLight=new Set();
 function drawRoom(scale){
  const density=Math.min(1,scale);
  const width=Math.max(1,Math.round(WORLD_W*density)),height=Math.max(1,Math.round(WORLD_H*density));
- if(scaledSource!==scenery||scaledBlood!==bloodLayer||scaledRoom.width!==width||scaledRoom.height!==height){
+ if(scaledSource!==scenery||scaledRoom.width!==width||scaledRoom.height!==height){
   scaledRoom.width=width;scaledRoom.height=height;
   const paint=scaledRoom.getContext('2d',{alpha:false});
   paint.imageSmoothingQuality='high';paint.drawImage(scenery,0,0,width,height);
-  if(level!==laundry){paint.imageSmoothingEnabled=false;paint.drawImage(bloodLayer,0,0,width,height)}
-  scaledSource=scenery;scaledBlood=bloodLayer;
+  scaledSource=scenery;
  }
  ctx.imageSmoothingEnabled=false;ctx.drawImage(scaledRoom,0,0,WORLD_W,WORLD_H);
 }
@@ -2244,13 +2286,23 @@ function render(){
  ctx.setTransform(scale,0,0,scale,offsetX,offsetY);drawRoom(scale);
  if(level===laundry)drawLaundry();
  ctx.imageSmoothingEnabled=false;
- if(level===laundry)ctx.drawImage(bloodLayer,0,0,bloodLayer.width*2,bloodLayer.height*2);
+ playerFrame=playerFigure();playerLamp=flashlightPose(playerFrame);
+ const lit=game.flashlight.lit,beam=stageLighting.compute(level,lit?game.zombies:[],game.player,undefined,playerLamp?.source);
+ zombiesInLight=stageLighting.revealed(game.zombies,beam,lit);
+ const inView=new Set(zombiesInLight);
+ if(lit){
+  ctx.save();stageLighting.clipBeam(ctx,beam);
+  ctx.drawImage(bloodLayer,0,0,bloodLayer.width*2,bloodLayer.height*2);ctx.restore();
+ }
  if(level.challenge)drawMission();
- for(const w of game.pulses){if(w.kind==='clutch'||noiseArt.handles(w.kind))continue;ctx.globalAlpha=Math.max(0,1-w.t/.66)*.65;ctx.strokeStyle=w.kind==='grip'?'#ffad68':'#f5d98a';ctx.lineWidth=2.5;
+ for(const w of game.pulses){if(w.kind==='clutch'||w.kind==='rise'||noiseArt.handles(w.kind))continue;ctx.globalAlpha=Math.max(0,1-w.t/.66)*.65;ctx.strokeStyle=w.kind==='grip'?'#ffad68':'#f5d98a';ctx.lineWidth=2.5;
   const r=Math.max(1,w.r*Math.min(1,w.t/.46));ctx.beginPath();ctx.ellipse(w.x,w.y,r,r*.65,0,0,Math.PI*2);ctx.stroke()}
  ctx.globalAlpha=1;ctx.imageSmoothingEnabled=false;for(const c of game.cans)if(c!==game.heldCan&&!c.flight)drawCan(c);
- const order=[...game.zombies,game.player].sort((a,b)=>Number(b.phase==='down'&&b.age>=.46)-Number(a.phase==='down'&&a.age>=.46)||a.y-b.y);
  const attacker=game.grip?.z;
+ // Touch and the emergency flare can show the one zombie at contact, never the room beyond it.
+ if(attacker)inView.add(attacker);
+ if(game.flareFlash?.age<.21)inView.add(game.flareFlash.z);
+ const order=[...inView,game.player].sort((a,b)=>Number(b.phase==='down'&&b.age>=.46)-Number(a.phase==='down'&&a.age>=.46)||a.y-b.y);
  for(const entity of order){
   if(entity===attacker)continue;
   if(entity===game.player&&attacker)drawFigure(attacker);
@@ -2271,7 +2323,7 @@ function render(){
   if(entity===game.player&&game.service?.aligned&&['yardSwitch','yardBrake'].includes(game.service.kind))drawYardOperator(game.service,true);
  }
  for(const c of game.cans)if(c.flight)drawCan(c);
- for(const z of game.zombies){
+ for(const z of inView){
   if(z.phase!=='sleep'||z.suspicion<=.02||!game.visible(game.player,z,2))continue;
   const w=48,x=Math.round(z.x+18*z.face*z.scale-w/2),y=Math.round(z.y-fallenDepth[z.pose]*z.scale-13);
   ctx.save();ctx.globalAlpha=Math.min(1,z.suspicion*12);
@@ -2281,7 +2333,7 @@ function render(){
   ctx.fillRect(x,y,Math.max(2,Math.round(w*z.suspicion)),6);
   ctx.restore();
  }
- stageLighting.draw(ctx,game,level);
+ stageLighting.draw(ctx,game,level,beam);
  for(const wave of game.pulses)noiseArt.draw(ctx,wave);
  if(aiming&&aimPoint){
   ctx.save();ctx.translate(aimPoint.x,aimPoint.y);ctx.strokeStyle=game.canLand(aimPoint)?'#ffe095':'#fc816c';ctx.lineWidth=3;
@@ -2340,13 +2392,17 @@ let noiseReadout=0;
 function hud(){
  railStatusHud();
  consultClues.disabled=!ready||Boolean(game.grip)||paused||game.outcome!=='play';
- const g=game.grip,n=game.zombies.filter(z=>z.ever&&z.phase!=='down').length;
- const near=game.zombies.some(z=>(z.phase==='awake'&&z.trail==='chase')||z.phase==='strike');
- const searching=game.zombies.some(z=>z.phase==='awake'&&['lastSeen','sweep','scan'].includes(z.trail)&&dist(z,game.player)<340);
+ const g=game.grip;
+ let near=false,searching=false,noticed=0;
+ for(const z of zombiesInLight){
+  near||=z.phase==='strike'||z.phase==='awake'&&z.trail==='chase';
+  searching||=z.phase==='awake'&&['lastSeen','sweep','scan'].includes(z.trail)&&dist(z,game.player)<340;
+  if(z.phase==='sleep')noticed=Math.max(noticed,z.suspicion);
+ }
  setLabel('crouch',game.player.crouched?'Levantar':'Abaixar');
  if(el('crouch').getAttribute('aria-pressed')!==String(game.player.crouched))el('crouch').setAttribute('aria-pressed',String(game.player.crouched));
  el('whistle').disabled=paused||!!g||!!game.canAction||!!game.mechanism||game.outcome!=='play'||game.elapsed<game.whistleReady;
- const noticed=game.zombies.reduce((peak,z)=>z.phase==='sleep'?Math.max(peak,z.suspicion):peak,0);
+ const actualNotice=ftue?game.zombies.reduce((peak,z)=>z.phase==='sleep'?Math.max(peak,z.suspicion):peak,0):noticed;
  const suspicious=noticed>.12;
  const p=game.player,repair=el('flashlight-tap');
  repair.hidden=!game.flashlight.failed||!game.flashlightActionReady;
@@ -2373,8 +2429,6 @@ function hud(){
  }
  const label=g?(g.prone?'Pé preso':'Agarrada'):near?'Em perseguição':suspicious?'Perceberam seus passos':game.noise>0?'Fazendo barulho':searching?'Procurando por você':posture;
  setLabel('state',label);el('lamp').classList.toggle('danger',Boolean(g||near||suspicious));
- setLabel('counter',n+(n===1?' desperto':' despertos'));
- setLabel('mobile-counter',n+(n===1?' desperto':' despertos'));
 
  updateHints();
  let hint=!ftue?.active&&game.elapsed<5?'Passe entre os corpos e alcance a placa SAÍDA.':'';
@@ -2407,7 +2461,7 @@ function hud(){
   }
   hint=game.messageUntil>game.elapsed?game.message:game.atExit&&!game.powered?'A porta ainda está trancada.':'';
  }
- mechanismHud();renderFtue(noticed);
+ mechanismHud();renderFtue(noticed,actualNotice);
  if(game.nearbyMechanism&&game.elapsed>=game.messageUntil)hint='';
  if(suspicious&&!g&&!near&&!game.mechanism&&!game.nearbyMechanism){
   hint=game.player.moving?'Ele percebeu seus passos. Pare um pouco.':'Fique imóvel até o zumbi relaxar.';

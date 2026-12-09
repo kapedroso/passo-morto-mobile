@@ -83,18 +83,33 @@ const stageLighting=(()=>{
   if(p.dir==='front')return Math.PI/2;
   return p.face<0?Math.PI:0;
  }
- function compute(stage,zombies,p,range=RANGE){
-  const direction=heading(p),x=p.x,y=p.y-(13+35*(1-Math.min(1,p.low||0)));
+ function compute(stage,zombies,p,range=RANGE,source=null){
   const cover=staticShapes(stage);
+  const direction=source?.direction??heading(p);
+  let x=p.x,y=p.y-(13+35*(1-Math.min(1,p.low||0)));
+  if(source){
+   const dx=source.x-x,dy=source.y-y,d=Math.hypot(dx,dy);
+   if(d>.01){
+    // A sprite can overlap a shelf in perspective. Never start the ray on its far side.
+    let travel=d;
+    for(const s of cover){
+     if(!within(s.box,x,y,d)||s.ignoreInside&&insideShape(s.points,x,y))continue;
+     const hit=nearestRay(x,y,dx/d,dy/d,s.segments,d+3);
+     if(hit<=d+1.7)travel=Math.min(travel,Math.max(0,hit-3.4));
+    }
+    x+=dx/d*travel;y+=dy/d*travel;
+   }
+  }
   const movingCover=[];
   for(const z of zombies){
    if((z.x-x)**2+(z.y-y)**2>(range+125)**2)continue;
    const s=standing(z);
-   if(s&&within(s.box,x,y,range)&&!insideShape(s.points,x,y))movingCover.push(s);
+   if(s&&within(s.box,x,y,range)&&!insideShape(s.points,x,y)){s.zombie=z;movingCover.push(s)}
   }
   if(!movingCover.length&&lastStaticFan?.stage===stage&&lastStaticFan.x===x&&lastStaticFan.y===y&&lastStaticFan.direction===direction&&lastStaticFan.range===range)return lastStaticFan;
-  const shapes=cover.filter(s=>within(s.box,x,y,range)&&(!s.ignoreInside||!insideShape(s.points,x,y))).concat(movingCover);
-  const segs=shapes.flatMap(s=>s.segments),angles=[];
+  const fixed=cover.filter(s=>within(s.box,x,y,range)&&(!s.ignoreInside||!insideShape(s.points,x,y)));
+  const shapes=fixed.concat(movingCover),solid=fixed.flatMap(s=>s.segments);
+  const segs=movingCover.length?solid.concat(movingCover.flatMap(s=>s.segments)):solid,angles=[];
   for(let i=0;i<=40;i++)angles.push(-HALF+2*HALF*i/40);
   for(const {points} of shapes)for(const [a,b] of points){
    const angle=(Math.atan2(b-y,a-x)-direction+Math.PI+turn)%turn-Math.PI;
@@ -105,9 +120,41 @@ const stageLighting=(()=>{
    const dx=Math.cos(angle+direction),dy=Math.sin(angle+direction),d=nearestRay(x,y,dx,dy,segs,range);
    return [x+d*dx,y+d*dy];
   });
-  const result={stage,x,y,fan,segments:segs,direction,range};
+  const result={stage,x,y,fan,segments:segs,solid,shapes,direction,range};
   if(!movingCover.length)lastStaticFan=result;
   return result;
+ }
+ function clipBeam(paint,beam){
+  paint.beginPath();paint.moveTo(beam.x,beam.y);
+  for(const v of beam.fan)paint.lineTo(...v);
+  paint.closePath();paint.clip();
+ }
+ function seesPoint(beam,z,x,y){
+  const dx=x-beam.x,dy=y-beam.y,d=Math.hypot(dx,dy);
+  if(d>beam.range*.97)return false;
+  if(d<1.4)return true;
+  if((dx*Math.cos(beam.direction)+dy*Math.sin(beam.direction))/d<Math.cos(HALF))return false;
+  for(const s of beam.shapes){
+   if(s.zombie===z||!within(s.box,beam.x,beam.y,d))continue;
+   if(nearestRay(beam.x,beam.y,dx/d,dy/d,s.segments,d+2)<d-.8)return false;
+  }
+  return true;
+ }
+ const proneSamples=[[-.68,.43],[-.38,.28],[.0,.50],[.38,.59],[.68,.35],[.20,.78]];
+ const uprightSamples=[[-.19,.84],[.19,.84],[0,.62],[-.60,.48],[.60,.48],[0,.24]];
+ function revealed(zombies,beam,lit){
+  const shown=new Set();if(!lit)return shown;
+  for(const z of zombies){
+   const scale=z.scale;
+   if(Math.hypot(z.x-beam.x,z.y-beam.y)>beam.range+80*scale)continue;
+   const upright=['awake','hold','strike','recoil'].includes(z.phase)||z.phase==='stir'&&z.age>=1.05;
+   const width=(upright?28:typeof fallenWidth==='undefined'?82:fallenWidth[z.pose])*scale/2;
+   const depth=(upright?66:typeof fallenDepth==='undefined'?35:fallenDepth[z.pose])*scale;
+   for(const [ox,oy] of upright?uprightSamples:proneSamples){
+    if(seesPoint(beam,z,z.x+ox*width,z.y-oy*depth)){shown.add(z);break}
+   }
+  }
+  return shown;
  }
  const fixtures={
   1:[[1121,276,104,.36]],
@@ -127,17 +174,17 @@ const stageLighting=(()=>{
   g.addColorStop(0,'rgba(0,0,0,'+alpha+')');g.addColorStop(1,'rgba(0,0,0,0)');
   paint.fillStyle=g;paint.fillRect(x-r,y-r,2*r,2*r);
  }
- function revealNearby(paint,{x,y,segments},r,alpha){
+ function revealNearby(paint,{x,y,solid},r,alpha){
   paint.save();paint.beginPath();
   for(let i=0;i<40;i++){
-   const a=turn*i/40,dx=Math.cos(a),dy=Math.sin(a),d=nearestRay(x,y,dx,dy,segments,r);
+   const a=turn*i/40,dx=Math.cos(a),dy=Math.sin(a),d=nearestRay(x,y,dx,dy,solid,r);
    i?paint.lineTo(x+d*dx,y+d*dy):paint.moveTo(x+d*dx,y+d*dy);
   }
   paint.closePath();paint.clip();reveal(paint,x,y,r,alpha);paint.restore();
  }
- function draw(ctx,game,stage){
+ function draw(ctx,game,stage,beam=compute(stage,game.zombies,game.player)){
   if(!shade){shade=document.createElement('canvas');shadeCtx=shade.getContext('2d')}
-  const w=ctx.canvas.width,h=ctx.canvas.height,paint=shadeCtx,view=ctx.getTransform(),p=game.player;
+  const w=ctx.canvas.width,h=ctx.canvas.height,paint=shadeCtx,view=ctx.getTransform();
   if(shade.width!==w||shade.height!==h){shade.width=w;shade.height=h}
   paint.setTransform(1,0,0,1,0,0);paint.globalCompositeOperation='copy';
   paint.fillStyle=stage.number===1?'rgba(3,12,16,.86)':'rgba(3,11,15,.90)';
@@ -151,20 +198,17 @@ const stageLighting=(()=>{
   // Keep the existing glowing exit sign as a landmark, not a reveal of the corridor.
   if(stage.number===1)reveal(paint,1522,195,35,.45);
   const lit=game.flashlight?.lit!==false;
-  const fan=compute(stage,game.zombies,p);
-  revealNearby(paint,fan,89,lit?.65:.31);
+  revealNearby(paint,beam,89,lit?.65:.31);
   if(lit){
-   paint.save();paint.beginPath();paint.moveTo(fan.x,fan.y);
-   for(const v of fan.fan)paint.lineTo(...v);
-   paint.closePath();paint.clip();
-   const ray=paint.createRadialGradient(fan.x,fan.y,0,fan.x,fan.y,RANGE);
+   paint.save();clipBeam(paint,beam);
+   const ray=paint.createRadialGradient(beam.x,beam.y,0,beam.x,beam.y,RANGE);
    ray.addColorStop(0,'rgba(0,0,0,1)');ray.addColorStop(.68,'rgba(0,0,0,.96)');
    ray.addColorStop(.91,'rgba(0,0,0,.69)');ray.addColorStop(1,'rgba(0,0,0,0)');
-   paint.fillStyle=ray;paint.fillRect(fan.x-RANGE,fan.y-RANGE,2*RANGE,2*RANGE);paint.restore();
+   paint.fillStyle=ray;paint.fillRect(beam.x-RANGE,beam.y-RANGE,2*RANGE,2*RANGE);paint.restore();
   }
   ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(shade,0,0);ctx.restore();
  }
- return {draw,compute,nearestRay};
+ return {draw,compute,nearestRay,revealed,clipBeam};
 })();
 
 const noiseArt=(()=>{
