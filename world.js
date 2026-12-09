@@ -267,6 +267,14 @@ function yardContact(action,switchAngle){
  const pivot=yardPivots[action.slot],angle=switchAngle??.77*motion;
  return {x:pivot.x-12*Math.cos(angle)+61*Math.sin(angle),y:pivot.y-12*Math.sin(angle)-61*Math.cos(angle)};
 }
+const LAMP_TAP_RADIUS=56,LAMP_TAP_EXPAND=.14,LAMP_TAP_LIFE=.26;
+function lampRandom(lamp){
+ // After the seed, lamp events do not consume puzzle, patrol or alarm draws.
+ lamp.seed=(Math.imul(lamp.seed,1664525)+1013904223)>>>0;
+ return lamp.seed/4294967296;
+}
+const nextLampBlink=lamp=>30+lampRandom(lamp)*26;
+
 class Pharmacy{
  constructor(level=pharmacy){this.level=level;this.navLinks=new Map();this.reset()}
  openTile(x,y,r=FOOT_RADIUS,standingClearance=true){
@@ -942,6 +950,53 @@ nextWaypoint(z,to){
   this.turns[i]=(this.turns[i]+1)%4;
   if(this.circuitPath().complete){this.powered=true;this.mechanism=null;this.events.push('key');this.message='A corrente chegou ao motor. A doca está liberada.';this.messageUntil=this.elapsed+5}
  }
+ get flashlightActionReady(){
+  return this.outcome==='play'&&!this.reading&&!this.grip&&!this.mechanism&&!this.service&&!this.canAction;
+ }
+ get flashlight(){
+  if(!this.lampView){
+   const owner=this;
+   this.lampView=Object.freeze({
+    get failed(){return owner.lampClock.failed},
+    get flickering(){return !this.failed&&owner.lampClock.blinkLeft>0&&owner.flashlightActionReady},
+    get lit(){return !this.failed&&!this.flickering}
+   });
+  }
+  return this.lampView;
+ }
+ resetFlashlight(){
+  const lamp=this.lampClock={seed:Math.floor(Math.random()*4294967296),time:0,next:0,blinkLeft:0,
+   failAfter:90,failed:false,failedOnce:false};
+  lamp.next=nextLampBlink(lamp);
+ }
+ failFlashlight(){
+  const lamp=this.lampClock;
+  if(!this.flashlightActionReady||lamp.failed)return false;
+  lamp.failed=true;lamp.failedOnce=true;lamp.blinkLeft=0;
+  return true;
+ }
+ repairFlashlight(){
+  const lamp=this.lampClock;
+  if(!this.flashlightActionReady||!lamp.failed)return false;
+  lamp.failed=false;lamp.blinkLeft=0;lamp.next=lamp.time+nextLampBlink(lamp);lamp.failAfter=lamp.time+90;
+  this.noise=Math.max(this.noise,.25);
+  this.pulse(this.player.x,this.player.y,LAMP_TAP_RADIUS,'lampTap');
+  return true;
+ }
+ tickFlashlight(dt){
+  const lamp=this.lampClock;
+  if(!this.flashlightActionReady){lamp.blinkLeft=0;return}
+  if(lamp.failed)return;
+  lamp.time+=dt;
+  if(lamp.blinkLeft>0){lamp.blinkLeft=Math.max(0,lamp.blinkLeft-dt);return}
+  if(lamp.time<lamp.next)return;
+  // In the first room, reserve the first sustained outage for an explicit call.
+  if(lamp.time>=lamp.failAfter&&(this.level.number!==1||lamp.failedOnce)&&lampRandom(lamp)<.12){
+   this.failFlashlight();return;
+  }
+  lamp.blinkLeft=.10+lampRandom(lamp)*.11;
+  lamp.next=lamp.time+nextLampBlink(lamp);
+ }
  reset(){
   this.alarm=null;this.service=null;
   if(this.level.trap){
@@ -968,6 +1023,7 @@ nextWaypoint(z,to){
    x,y,kind:i%2?'bottle':'can',angle:[.32,-.54,-.28,.67][i%4],rolling:0,lastKicker:null
   }));
   this.pulses=[];this.grip=null;this.elapsed=0;this.outcome='play';this.stepTime=0;this.noise=0;this.events=[];
+  this.resetFlashlight();
  }
  wake(z,delay=0){
   if(z.phase!=='sleep')return;
@@ -1510,23 +1566,25 @@ nextWaypoint(z,to){
    }
   }
   for(const w of this.pulses){
-   w.t+=dt;const radius=w.r*Math.min(1,w.t/.46);
+   const lampTap=w.kind==='lampTap';
+   w.t+=dt;const radius=w.r*Math.min(1,w.t/(lampTap?LAMP_TAP_EXPAND:.46));
    for(const z of this.zombies){
     if(w.hit.has(z.id)||dist(z,w)>radius)continue;
     const distraction=w.kind==='lure'||w.kind==='whistle';
     if(!this.visible(w,z)&&(!distraction||dist(z,w)>radius*.74))continue;
     w.hit.add(z.id);
     if(z.phase==='sleep'){
-     if(!w.footstep){z.heard={x:w.x,y:w.y};this.wake(z,.12)}
+     if(lampTap)z.suspicion=Math.min(1,z.suspicion+.42);
+     if(lampTap?z.suspicion>=1:!w.footstep){z.heard={x:w.x,y:w.y};this.wake(z,.12)}
     }
     else if(distraction&&z.phase==='stir')z.heard={x:w.x,y:w.y};
     else if(distraction&&z.phase==='awake'&&!this.seesPlayer(z)){
      this.followLead(z,'lure',w);this.look(z,w.x-z.x,w.y-z.y);
     }
-    else if(z.phase==='awake'&&z.trail!=='lure'&&z.trail!=='chase'&&z.trail!=='lastSeen'&&['run','metal','flare','alarm','can'].includes(w.kind))this.followLead(z,'sound',w);
+    else if(z.phase==='awake'&&z.trail!=='lure'&&z.trail!=='chase'&&z.trail!=='lastSeen'&&['run','metal','flare','alarm','can','lampTap'].includes(w.kind))this.followLead(z,'sound',w);
    }
   }
-  this.pulses=this.pulses.filter(w=>w.t<.65);
+  this.pulses=this.pulses.filter(w=>w.t<(w.kind==='lampTap'?LAMP_TAP_LIFE:.65));
   if(this.mechanism&&this.nearbyMechanism!==this.mechanism)this.mechanism=null;
   const gate=this.level.investigation?.button;
   if(gate&&this.powered)this.door=Math.min(1,this.door+dt*1.2);
@@ -1534,6 +1592,7 @@ nextWaypoint(z,to){
    if(this.level.key)this.door=Math.min(1,this.door+dt*1.8);
    if((!this.level.key&&!gate)||this.door>=1)this.outcome='won';
   }
+  this.tickFlashlight(dt);
  }
 }
 
@@ -2009,6 +2068,28 @@ const furnitureByRoom={
 for(const stage of levels.slice(2))bindFurniture(stage,...furnitureByRoom[stage.image]);
 
 
+// Seconds for 3 and 2 stars. Allow for a quiet route, reading and deduction,
+// not just the time it takes to cross the room. A completed run always earns 1.
+const stageTimeTargets=[null,
+ [75,120],  // Farmácia, including the first tutorial actions
+ [100,165], // Lavanderia, including the drum and the two pins
+ [130,210], // Rádio Farol
+ [190,280], // Oficina
+ [180,270], // Arquivo
+ [205,310], // Subestação
+ [230,335], // Estufa
+ [215,320], // Rodoviária
+ [170,260], // Guarda-volumes
+ [220,330], // Triagem de Cargas
+ [235,345]  // Pátio de Sinalização
+];
+function stageTimeResult(number,seconds){
+ const targets=Number.isInteger(number)?stageTimeTargets[number]:null;
+ const [threeStarSeconds,twoStarSeconds]=targets??[null,null];
+ const timed=Boolean(targets)&&Number.isFinite(seconds)&&seconds>=0;
+ return {stars:timed&&seconds<=threeStarSeconds?3:timed&&seconds<=twoStarSeconds?2:1,threeStarSeconds,twoStarSeconds};
+}
+
 // Replays deal all four case files before starting a fresh shuffled deck.
 function roomProgress(storage){
  let version=0;
@@ -2017,8 +2098,21 @@ function roomProgress(storage){
  function put(k,v){version++;memory.set(k,v);try{storage?.setItem(k,v)}catch{}}
  function best(n){for(const i of [3,2,1])if(read(key(n,'star'+i)))return i;return 0}
  function hints(n){for(const i of [3,2,1])if(read(key(n,'hint'+i)))return i;return 0}
- return {best,hints,get version(){return version},
-  finish(n,stars){put(key(n,'star'+stars),'1');return best(n)},
+ function bestTime(n){
+  const k=key(n,'bestTime');
+  const valid=saved=>typeof saved==='string'&&saved.trim()!==''&&Number.isFinite(Number(saved))&&Number(saved)>=0?Number(saved):Infinity;
+  const seconds=Math.min(valid(read(k)),valid(memory.get(k)));
+  return Number.isFinite(seconds)?seconds:null;
+ }
+ function finish(n,stars){put(key(n,'star'+stars),'1');return best(n)}
+ function finishTimed(n,seconds){
+  const result=stageTimeResult(n,seconds);
+  if(result.threeStarSeconds===null)return {...result,bestStars:0,bestTime:null};
+  const bestStars=finish(n,result.stars),previous=bestTime(n);
+  if(Number.isFinite(seconds)&&seconds>=0&&(previous===null||seconds<previous))put(key(n,'bestTime'),String(seconds));
+  return {...result,bestStars,bestTime:bestTime(n)};
+ }
+ return {best,hints,bestTime,finish,finishTimed,get version(){return version},
   buy(n,tier){
    if(n<3||tier<1||tier>3||tier!==hints(n)+1||tier>best(n-1))return false;
    put(key(n,'hint'+tier),'1');return true;

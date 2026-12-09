@@ -28,6 +28,8 @@ function imgLoad(img,src){return new Promise((ok,no)=>{img.onload=ok;img.onerror
 const roomFolder=['radio.jpg','oficina.jpg','arquivo.jpg','subestacao.jpg','estufa.jpg','terminal.jpg'].includes(level.image)?'assets/salas/':'assets/';
 const cargoStock=level.challenge?.crateStations?new Image():null;
 const artLoads=[imgLoad(bg,roomFolder+level.image),imgLoad(actors,'assets/atores-compactos.webp')];
+let zombieArt=null;
+if(globalThis.ArteZumbis)artLoads.push(ArteZumbis.load().then(art=>{zombieArt=art}).catch(error=>console.warn('Variantes dos zumbis não carregaram; usando o atlas original.',error)));
 const baggageArt=level.challenge?.carts||level.challenge?.signal?new Image():null;
 if(baggageArt)artLoads.push(imgLoad(baggageArt,'assets/guarda-volumes-objetos.png'));
 const workshopArt=level.number===4?new Image():null;
@@ -110,43 +112,64 @@ async function setGameFullscreen(enter,quiet=false){
  }finally{autoFullscreenPending=false;screenButton.disabled=false}
 }
 screenButton.onclick=()=>setGameFullscreen(!document.fullscreenElement);
-const optionalHints=level.number>2;
-let openTier=0,requestedHint='';
-let walletVersion=-1,boughtHints=0,earnedStars=0;
-window.addEventListener('storage',()=>{walletVersion=-1});
+const optionalHints=level.number>1;
+let openTier=0;
+const previousStars=()=>level.number>1?campaign.best(level.number-1):0;
+const availableHints=()=>1+previousStars();
 const shop=el('hint-shop'),shopButtons=Array.from(shop.querySelectorAll('button'));
 function foldClue(fold){
  el('lead-body').hidden=fold;
  el('lead-toggle').setAttribute('aria-expanded',String(!fold));
 }
-function resetHint(){openTier=0;requestedHint='';setLabel('current-lead','');foldClue(true)}
+function resetHint(){openTier=0;setLabel('current-lead','');foldClue(true)}
 resetHint();
-el('lead-toggle').onclick=()=>{if(el('lead-body').hidden){foldClue(false);updateHints()}else resetHint()};
+el('lead-toggle').onclick=()=>{
+ if(!el('lead-body').hidden){resetHint();return}
+ foldClue(false);openTier=1;updateHints();
+ if(level.number===2&&!paused&&!game.reading&&!game.mechanism&&!game.grip&&previousStars()>0)
+  startCoach('hints',shopButtons[0],'Dicas da próxima fase','“Onde começar” é grátis. Cada estrela do seu melhor resultado na fase anterior libera mais uma dica.');
+};
 shopButtons.forEach((button,i)=>{button.onclick=()=>{
  const tier=i+1;
- if(tier>campaign.hints(level.number)&&!campaign.buy(level.number,tier))return;
- openTier=tier;requestedHint=tier===1?currentLead():reasoningHint(level.number,game.challengeState,tier,game);updateHints();el('lead-body').scrollTop=0;
+ if(tier>availableHints())return;
+ openTier=tier;updateHints();el('lead-body').scrollTop=0;
 }});
-function updateHints(){
- const lead=el('current-lead');
- if(!optionalHints){setLabel('lead-label','Dica');if(!el('lead-body').hidden)setLabel('current-lead',currentLead());return}
- if(walletVersion!==campaign.version){
-  boughtHints=campaign.hints(level.number);earnedStars=campaign.best(level.number-1);walletVersion=campaign.version;
+function routeHint(tier){
+ if(tier<=1)return currentLead();
+ if(level===laundry){
+  if(game.powered)return 'Siga até a porta embaixo da placa DOCA.';
+  if(game.hasKey)return tier===2?'O painel ao lado da porta precisa levar a corrente da entrada ao motor.':
+   tier===3?'Comece pela curva que recebe a entrada. Se a peça não acendeu, confira a ligação com a peça anterior.':
+   'Observe por qual lado a curva acesa termina. Gire a peça ao lado para encontrar essa ponta e repita até o motor.';
+  return tier===2?'Procure o armário no alto à esquerda. Na grelha, aproveite a centrífuga.':
+   tier===3?'Espere o ponteiro ficar na faixa clara antes de firmar o pino. São dois pinos.':
+   'Depois do primeiro pino, a faixa muda de lugar. Se errar, espere o aviso sumir e tente de novo.';
  }
- const bought=boughtHints,earned=earnedStars;
- setLabel('lead-label','Dicas · '+(earned-bought)+' ★');
+ const hint=reasoningHint(level.number,game.challengeState,tier===2?2:3,game)??currentLead();
+ if(tier<4)return hint;
+ const check=game.alarm?.active?'Confira a ordem pedida antes de aceitar no painel.':
+  ({3:'Compare com o diário antes de transmitir.',4:'Confira o encaixe e a medida da peça antes de usá-la.',
+   5:'Relacione cada número à marca do puxador correspondente.',6:'Confira se está lendo as marcas na mesma direção da ficha.',
+   7:'Compare a quantidade obtida com a etiqueta da muda.',8:'Confira se o horário é de chegada ou de partida.',
+   9:'Identifique as marcas físicas da mala antes de testar a gaveta.',10:'Só despache depois de conferir rota, selo e temperatura.',
+   11:'Leia a regra da partida antes de escolher o desvio.'}[level.number]??'Releia a pista antes de confirmar.');
+ return hint+' '+check;
+}
+function updateHints(){
+ if(!optionalHints){setLabel('lead-label','Dica');if(!el('lead-body').hidden)setLabel('current-lead',currentLead());return}
+ const earned=previousStars(),capacity=1+earned;
+ setLabel('lead-label','Dicas · '+capacity);
  if(el('lead-body').hidden)return;
  shop.hidden=false;
- setLabel('hint-wallet','Estrelas da fase '+(level.number-1)+': '+earned+' de 3. Cada dica liberada vale nas próximas tentativas.');
+ setLabel('hint-wallet','Onde começar é grátis. '+earned+' de 3 estrelas da fase anterior liberam '+earned+' '+(earned===1?'dica extra.':'dicas extras.'));
  shopButtons.forEach((b,i)=>{
-  const t=i+1,owned=t<=bought;
-  b.disabled=!owned&&(t!==bought+1||t>earned);
+  const t=i+1;
+  b.disabled=t>capacity;
   b.setAttribute('aria-pressed',String(t===openTier));
-  const text=['Onde começar','Como pensar','Um empurrão'][i]+(owned?' · Ver':' · 1 ★');
+  const text=['Onde começar','Como pensar','Um empurrão','Confira antes de tentar'][i]+(t===1?' · Grátis':t>capacity?' · '+i+' ★':'');
   if(b.textContent!==text)b.textContent=text;
  });
- const text=requestedHint;
- if(lead.textContent!==text)lead.textContent=text;
+ setLabel('current-lead',routeHint(Math.min(openTier||1,capacity)));
 }
 // The guide observes the room. It never gates a control, objective or exit.
 const ftuePanel=level.number<=2?el('ftue'):null;
@@ -155,6 +178,67 @@ const ftueReplay=ftuePanel?el('ftue-replay'):null;
 const ftueMedia=ftuePanel?matchMedia('(any-pointer:coarse)'):null;
 let ftueInput=null;
 const ftueKey='passo-morto.ftue.v1.'+level.number;
+const coachLayer=el('ftue-spot'),coachNote=el('ftue-spot-note'),coachOkay=el('ftue-understood'),coachSkip=el('ftue-spot-skip');
+const coachSeen=new Set();
+let coachKey='',coachAnchor=null,coachReplay=false;
+function coachMemory(key,write=false){
+ const id='passo-morto.coach.v2.'+key;
+ if(write)coachSeen.add(key);
+ if(coachSeen.has(key)&&!write)return true;
+ for(const source of ['localStorage','sessionStorage'])try{
+  if(write){window[source].setItem(id,'1');return true}
+  if(window[source].getItem(id)==='1')return true;
+ }catch{}
+ return false;
+}
+function worldSpot(x,y,w,h){
+ const bounds=canvas.getBoundingClientRect(),tr=ctx.getTransform();
+ const px=bounds.left+(x*tr.a+tr.e)*bounds.width/canvas.width;
+ const py=bounds.top+(y*tr.d+tr.f)*bounds.height/canvas.height;
+ return {left:px-w/2,top:py-h/2,width:w,height:h};
+}
+function actorSpot(){
+ const p=game.player;
+ return worldSpot(p.x,p.y-66+29*p.low,48,54);
+}
+function canSpot(){
+ const c=game.nearbyCan??game.canAction?.can??game.heldCan;
+ return c?worldSpot(c.x,c.y-9,27,24):actorSpot();
+}
+function positionCoach(){
+ if(coachLayer.hidden)return;
+ const r=typeof coachAnchor==='function'?coachAnchor():coachAnchor?.getBoundingClientRect(),a=r?.width?r:actorSpot();
+ const w=innerWidth,h=innerHeight,x=Math.max(8,Math.min(w-8,a.left+a.width/2)),y=Math.max(8,Math.min(h-8,a.top+a.height/2));
+ const radius=Math.max(24,Math.min(Math.min(w,h)*.35,Math.hypot(a.width,a.height)*.56+5));
+ const nW=coachNote.offsetWidth,nH=coachNote.offsetHeight,gap=12;
+ let nx=x+radius+gap,ny=y-nH/2;
+ if(nx+nW+8>w)nx=x-radius-nW-gap;
+ if(nx<8){nx=x-nW/2;ny=y+radius+gap;if(ny+nH+8>h)ny=y-radius-nH-gap;}
+ coachLayer.style.setProperty('--spot-x',x+'px');coachLayer.style.setProperty('--spot-y',y+'px');
+ coachLayer.style.setProperty('--spot-radius',radius+'px');
+ coachLayer.style.setProperty('--note-x',Math.max(8,Math.min(w-nW-8,nx))+'px');
+ coachLayer.style.setProperty('--note-y',Math.max(8,Math.min(h-nH-8,ny))+'px');
+}
+function startCoach(key,anchor,title,copy){
+ if(!coachLayer.hidden||coachSeen.has(key)||(!coachReplay&&coachMemory(key))||portraitPhone.matches)return false;
+ coachKey=key;coachAnchor=anchor;keys.clear();resetTouch();releaseEscapeInput();previous=0;
+ setLabel('ftue-spot-title',title);setLabel('ftue-spot-copy',copy);
+ coachSkip.hidden=key==='hints';coachLayer.hidden=false;scoreClock();positionCoach();coachOkay.focus({preventScroll:true});return true;
+}
+function finishCoach(skip=false){
+ if(coachLayer.hidden)return;
+ coachMemory(coachKey,true);coachKey='';coachAnchor=null;coachLayer.hidden=true;scoreClock();
+ if(skip)ftue?.dismiss();
+ keys.clear();resetTouch();releaseEscapeInput();previous=0;canvas.focus({preventScroll:true});syncRoomAudio();
+}
+coachOkay.onclick=()=>finishCoach();
+coachSkip.onclick=()=>finishCoach(true);
+window.addEventListener('resize',positionCoach);
+coachLayer.addEventListener('keydown',e=>{
+ if(e.key!=='Tab')return;
+ e.preventDefault();
+ (document.activeElement===coachOkay&&!coachSkip.hidden?coachSkip:coachOkay).focus({preventScroll:true});
+});
 function ftueStorage(write=false){
  for(const name of ['localStorage','sessionStorage']){
   try{
@@ -167,9 +251,9 @@ function ftueStorage(write=false){
 }
 function createFtue(stage,dismissed,remember){
  let active=!dismissed,stored=dismissed;
- let walked,bodyStart,bodyTravel,noticedPeak,settled,grate,grateCrossed,foundLocker;
+ let walked,sprinted,bodyStart,bodyTravel,noticedPeak,settled,grate,grateCrossed,foundLocker,lessonLamp,hasThrown;
  function reset(){
-  walked=0;bodyStart=null;bodyTravel=null;noticedPeak=0;settled=false;
+  walked=0;sprinted=0;bodyStart=null;bodyTravel=null;noticedPeak=0;settled=false;lessonLamp=false;hasThrown=false;
   grate=null;grateCrossed=false;foundLocker=false;
  }
  reset();
@@ -186,6 +270,7 @@ function createFtue(stage,dismissed,remember){
   if(!travelInput||!p.moving||travel<.001||p.rise||p.descent)return;
   if(stage.number===1){
    walked+=travel;
+   if(p.runAmount>.25)sprinted+=travel;
    if(bodyTravel!==null)return;
    const near=p.crouched&&p.low>=.9&&stage.beds.some(([bx,by])=>Math.hypot(p.x-bx,p.y-(by-26))<108);
    if(!near){bodyStart=null;return}
@@ -202,18 +287,29 @@ function createFtue(stage,dismissed,remember){
   }
  }
  function step(run,noticed){
+  const thrown=run.cans.some(c=>c.flight)||run.pulses.some(w=>w.kind==='lure');
+  if(thrown){
+   if(run.pulses.some(w=>w.kind==='lure'))hasThrown=true;
+   return 'can-watch';
+  }
+  if(run.canAction?.kind==='pickup')return 'can-pickup';
+  if(run.heldCan&&!run.canAction)return aiming?'can-throw':'can-aim';
   if(stage.number===2){
    if(run.powered)return 'exit';
    if(run.hasKey)return run.mechanism==='circuit'?'circuit':'panel';
    if(run.mechanism==='lock')return 'pins';
    if(run.pins||run.nearbyMechanism==='lock')foundLocker=true;
+   if(!foundLocker&&!hasThrown&&run.nearbyCan)return 'can-pickup';
    return grateCrossed||foundLocker?'locker':'grate';
   }
   const p=run.player,[l,t,r,b]=stage.exit;
   const nearExit=Math.hypot(p.x-(l+r)/2,p.y-(t+b)/2)<=160;
   if(nearExit)return 'exit';
+  if(!lessonLamp&&walked>=34&&p.y>=743&&p.x<=295&&noticed<.37&&run.failFlashlight?.())lessonLamp=true;
+  if(lessonLamp&&run.flashlight?.failed)return 'flashlight';
   if(bodyTravel===null){
    if(walked<34)return 'walk';
+   if(!p.crouched&&sprinted<28&&walked<115)return 'run';
    return p.crouched?'bodies':'crouch';
   }
   if(noticed>.12)noticedPeak=Math.max(noticedPeak,noticed);
@@ -226,14 +322,23 @@ const ftue=ftueNodes.length&&ftueNodes.every(Boolean)?
  createFtue(level,ftueStorage()||campaign.best(level.number)>0,()=>ftueStorage(true)):null;
 const ftueIsTouch=()=>ftueInput===null?Boolean(ftueMedia?.matches):ftueInput==='touch';
 function ftueLesson(step,touchUi,noticed){
- const stop=noticed>.12?'A barra Percepção subiu. Pare até baixar. ':'';
+ const stop=noticed>.12?'Perceberam seus passos. Pare um pouco. ':'';
  const interact=touchUi?'Toque em Interagir (mão), que mostra “Abrir” de perto.':'Chegue perto e pressione E para interagir.';
+ const can={
+  'can-pickup':[2,'Pegue uma latinha',touchUi?'Chegue perto e toque no botão da mão para pegar.':'Chegue perto e aperte E para pegar a latinha.'],
+  'can-aim':[2,'Prepare o arremesso',touchUi?'Toque em Mirar no botão da mão.':'Use Q para mirar.'],
+  'can-throw':[2,'Jogue para longe da rota',touchUi?'Toque num ponto de chão livre longe de você.':'Clique num ponto de chão livre longe de você.'],
+  'can-watch':[2,'Passe pelo outro lado','O barulho ficou onde a lata bateu. Repare nos zumbis que reagem e aproveite a distração.']
+ }[step];
+ if(can)return can;
  if(level.number===1)return {
-  walk:[1,'Primeiros passos',touchUi?'Arraste no chão para caminhar um pouco.':'Use WASD ou as setas para caminhar um pouco.'],
-  crouch:[2,'Abaixe-se',stop+(touchUi?'Toque em Abaixar antes de passar pelos corpos.':'Pressione C para abaixar antes de passar pelos corpos.')],
-  bodies:[3,'Passe entre os corpos',stop+'Engatinhe pelo corredor e contorne os corpos. Se pisar neles, podem agarrar sua bota.'],
-  awareness:[4,'Olhe a barra Percepção','Se a barra subir, pare até baixar. Se encher, um zumbi acorda.'],
-  exit:[5,'Procure a saída',stop+'Vá até a luz verde no alto à direita. Se a Percepção subir, pare um pouco.']
+  walk:[1,'Primeiros passos',touchUi?'Arraste no chão. A lanterna revela só a direção em que você olha.':'Use WASD ou as setas. Vire para iluminar o caminho.'],
+  flashlight:[2,'A lanterna apagou',touchUi?'Toque em Bater na lanterna. O tapa faz um ruído baixo.':'Aperte L para bater na lanterna. O tapa faz um ruído baixo.'],
+  run:[3,'Experimente correr',touchUi?'Arraste e segure Correr. Compare o ponteiro do ruído com o de andar.':'Ande segurando Shift. Compare o ponteiro do ruído com o de andar.'],
+  crouch:[4,'Abaixe-se',stop+(touchUi?'Toque em Abaixar antes de passar pelos corpos.':'Pressione C para abaixar antes de passar pelos corpos.')],
+  bodies:[4,'Passe entre os corpos',stop+'Engatinhe pelo corredor e contorne os corpos. Se pisar neles, podem agarrar sua bota.'],
+  awareness:[5,'Olhe o relógio de ruído',touchUi?'Ele mostra seu barulho. Assobie com o botão Assobiar para atrair os zumbis até você.':'Ele mostra seu barulho. Pressione R para assobiar e atrair os zumbis até você.'],
+  exit:[6,'Procure a saída',stop+'Vá até a luz verde no alto à direita.']
  }[step];
  return {
   grate:[1,'Metal faz barulho',game.masked?'O HUD mostra “Passos encobertos”. Caminhe sobre a grelha enquanto a centrífuga gira.':
@@ -252,14 +357,22 @@ function renderFtue(noticed=0){
   const label=ftue.active?'Ver tutorial':'Rever tutorial';
   if(ftueReplay.textContent!==label)ftueReplay.textContent=label;
  }
- if(!ready||!ftue.active||paused||portraitPhone.matches||game.outcome!=='play'||game.reading||game.grip){
+ if(!ready||!ftue.active||paused||portraitPhone.matches||game.outcome!=='play'||game.reading||game.grip||!coachLayer.hidden){
   ftuePanel.hidden=true;return;
  }
  const step=ftue.step(game,noticed);
+ if(step==='flashlight')el('flashlight-tap').hidden=false;
  ftuePanel.dataset.step=step;
- if(game.mechanism){ftuePanel.hidden=true;return}
  const [n,title,copy]=ftueLesson(step,ftueIsTouch(),noticed);
- setLabel('ftue-step','Guia · '+n+'/'+(level.number===1?5:6));
+ const touchUi=ftueIsTouch(),spot={
+  walk:actorSpot,flashlight:el('flashlight-tap'),run:touchUi?el('run'):el('awareness'),
+  crouch:touchUi?el('crouch'):actorSpot,awareness:el('awareness'),
+  grate:el('cycle'),pins:el('target-zone'),circuit:el('tiles'),
+  'can-pickup':touchUi?el('mobile-use'):canSpot,'can-aim':touchUi?el('mobile-use'):actorSpot,'can-throw':actorSpot
+ }[step];
+ const begun=spot&&startCoach(level.number+':'+step,spot,title,copy);
+ if(game.mechanism||begun){ftuePanel.hidden=true;return}
+ setLabel('ftue-step','Guia · '+n+'/6');
  setLabel('ftue-title',title);setLabel('ftue-copy',copy);
  ftuePanel.hidden=false;
 }
@@ -267,7 +380,7 @@ if(ftue){
  ftueNodes[3].onclick=()=>{ftue.dismiss();renderFtue();canvas.focus({preventScroll:true})};
  if(ftueReplay)ftueReplay.onclick=()=>{
   if(!ready||!paused||choosing||phoneEntry||briefing||game.outcome!=='play')return;
-  ftue.replay();pause();
+  ftue.replay();coachReplay=true;coachSeen.clear();pause();
  };
 }
 const clueTotal=level.records||level.photos?(level.photos?.length??0)+(level.records?.length??(level.challenge.drawers?2:1)):0;
@@ -619,7 +732,7 @@ async function loadRoomSound(name){
  try{await pending}finally{loadingSounds.delete(name)}
 }
 function canPlayRoomAudio(){
- return sound && ready && !paused && !document.hidden && !portraitPhone.matches && game.outcome==='play';
+ return sound && ready && !paused && coachLayer.hidden && !document.hidden && !portraitPhone.matches && game.outcome==='play';
 }
 function syncRoomAudio(){
  const playing=canPlayRoomAudio(),buffer=roomBuffers.get('paranoia');
@@ -711,7 +824,7 @@ function fx(event,t=audio?.currentTime){
   const source=audio.createBufferSource(),gain=audio.createGain();
   source.buffer=buffer;gain.gain.value=.24;source.connect(gain);gain.connect(audio.destination);source.start(t);return;
  }
- const tones={tone0:[440,.16,.05],tone1:[600,.16,.05],tone2:[810,.16,.05],motor:[92,.8,.045]};
+ const tones={tone0:[440,.16,.05],tone1:[600,.16,.05],tone2:[810,.16,.05],motor:[92,.8,.045],lampTap:[142,.095,.035]};
  const data=tones[type];if(!data)return;
  const [freq,dur,amp]=data,o=audio.createOscillator(),a=audio.createGain();
  o.type='sine';o.frequency.setValueAtTime(freq,t);o.frequency.exponentialRampToValueAtTime(freq*.48,t+dur);
@@ -735,12 +848,25 @@ el('sound').onclick=async()=>{
  }finally{button.disabled=false;syncRoomAudio()}
 };
 function clearInput(){aiming=false;aimPoint=null;keys.clear();resetTouch();releaseEscapeInput()}
+let scoreElapsed=0,scoreSince=null,scoredResult=null,scoreLesson='';
+function scoreClock(){
+ const now=performance.now();
+ if(scoreSince!==null)scoreElapsed+=Math.max(0,(now-scoreSince)/1000);
+ // Reading is part of solving the room. Menus and directed tutorial stops are not.
+ scoreSince=ready&&!paused&&coachLayer.hidden&&!portraitPhone.matches&&!document.hidden&&game.outcome==='play'?now:null;
+ return scoreElapsed;
+}
+function runTime(seconds){
+ const dec=Math.round(seconds*10),whole=Math.floor(dec/10);
+ return Math.floor(whole/60)+':'+String(whole%60).padStart(2,'0')+','+dec%10;
+}
 const endRouteButton=campaignRoute?(el('route-after-phase')??document.createElement('button')):null;
 if(endRouteButton&&!endRouteButton.parentElement){
  endRouteButton.id='route-after-phase';endRouteButton.type='button';endRouteButton.className='secondary';
  endRouteButton.textContent='Rota de fuga';endRouteButton.hidden=true;el('retry').before(endRouteButton);
 }
 function overlay(){
+ scoreClock();
  syncRoomAudio();syncDrum();
  const end=game.outcome!=='play';
  if(game.outcome==='won')ftue?.dismiss();
@@ -758,10 +884,13 @@ function overlay(){
   :'Se for agarrada, segure Espaço para escapar ou aperte F para disparar o sinalizador.';
  el('detail').textContent=end?(game.outcome==='won'?'Você saiu em '+Math.floor(game.elapsed)+' s · '+game.zombies.filter(z=>z.ever).length+' zumbis acordados.':lossControl):'Os corredores podem esperar.';
  if(game.outcome==='won'){
-  const awakened=game.zombies.filter(z=>z.ever&&!z.route&&!z.quietRise).length;
-  const stars=1+Number(!game.grabs)+Number(awakened<=2);
-  const best=campaign.finish(level.number,stars);
-  el('detail').textContent='★'.repeat(stars)+'☆'.repeat(3-stars)+' · Recorde '+best+'/3. Uma estrela por sair, outra por escapar sem agarrão e outra por despertar até dois zumbis. Nesta fuga: '+game.grabs+' agarrões e '+awakened+' despertos por você.';
+  if(!scoredResult){
+   const first=campaign.best(level.number)===0;
+   scoredResult=campaign.finishTimed(level.number,scoreElapsed);
+   if(first&&level.number===1)scoreLesson=' Na próxima fase, você terá uma dica grátis e '+scoredResult.bestStars+(scoredResult.bestStars===1?' dica extra.':' dicas extras.');
+  }
+  const {stars,bestStars,bestTime,threeStarSeconds,twoStarSeconds}=scoredResult;
+  el('detail').textContent='★'.repeat(stars)+'☆'.repeat(3-stars)+' · '+runTime(scoreElapsed)+' · Melhor tempo '+runTime(bestTime)+' · Recorde '+bestStars+'/3. Metas para esta fase: 3 estrelas até '+runTime(threeStarSeconds)+' e 2 até '+runTime(twoStarSeconds)+'.'+scoreLesson;
  }
  const next=levels[level.number];
  if(game.outcome==='lockdown'){el('coverTitle').textContent='Bloqueio total';el('detail').textContent='O minuto acabou. A trava de emergência selou a saída.'}
@@ -774,6 +903,7 @@ function overlay(){
  el('retry').hidden=phoneEntry||briefing;el('retry').textContent=end?'Tentar de novo':'Recomeçar';
 }
 function pause(){
+ if(!coachLayer.hidden)return;
  if(choosing){
   choosing=false;paused=pickerWasPaused;previous=0;overlay();
   const focus=!paused&&game.outcome==='play'?canvas:!el('resume').hidden?el('resume'):el('retry');
@@ -782,6 +912,7 @@ function pause(){
  if(game.outcome==='play'){paused=!paused;phoneEntry=false;briefing=false;previous=0;overlay();if(!paused)canvas.focus()}
 }
 function startOrPause(e){
+ if(!coachLayer.hidden)return;
  if(phoneEntry&&paused&&!choosing){
   if(!ready||portraitPhone.matches)return;
   if(e.isTrusted&&canFullscreen()&&!document.fullscreenElement&&!matchMedia('(display-mode: standalone)').matches&&!navigator.standalone)
@@ -791,7 +922,7 @@ function startOrPause(e){
 }
 el('choose').hidden=!campaignRoute;
 function openRoute(){
- if(!campaignRoute)return;
+ if(!campaignRoute||!coachLayer.hidden)return;
  if(choosing){pause();return}
  pickerWasPaused=paused;choosing=true;paused=true;overlay();
 }
@@ -799,11 +930,18 @@ el('choose').onclick=openRoute;
 if(endRouteButton)endRouteButton.onclick=openRoute;
 if(campaignRoute?.closeButton)campaignRoute.closeButton.onclick=pause;
 el('pause').onclick=startOrPause;el('resume').onclick=startOrPause;
-el('retry').onclick=()=>{game.reset();restoreYardRouteSheet();phaseStartShown=false;ftue?.reset();resetHint();if(cargoStock)refreshCargo();else if(level.photos||luggageDetail||level.challenge?.signal)scenery=prepareScenery();phoneEntry=false;briefing=false;choosing=false;paused=false;previous=0;overlay();canvas.focus()};
-window.addEventListener('blur',()=>{clearInput();if(autoFullscreenPending&&!document.hidden)return;if(ready&&game.elapsed>0&&!paused&&game.outcome==='play'){paused=true;overlay()}});
+el('retry').onclick=()=>{game.reset();scoreElapsed=0;scoreSince=null;scoredResult=null;scoreLesson='';noiseReadout=0;restoreYardRouteSheet();phaseStartShown=false;ftue?.reset();resetHint();if(cargoStock)refreshCargo();else if(level.photos||luggageDetail||level.challenge?.signal)scenery=prepareScenery();phoneEntry=false;briefing=false;choosing=false;paused=false;previous=0;overlay();canvas.focus()};
+window.addEventListener('blur',()=>{clearInput();previous=0;if(autoFullscreenPending&&!document.hidden)return;if(ready&&game.elapsed>0&&!paused&&coachLayer.hidden&&game.outcome==='play'){paused=true;overlay()}});
+document.addEventListener('visibilitychange',()=>{scoreClock();previous=0;if(document.hidden)clearInput()});
+function tapFlashlight(){
+ if(!ready||paused||!coachLayer.hidden||portraitPhone.matches||!game.repairFlashlight())return;
+ el('flashlight-tap').hidden=true;canvas.focus({preventScroll:true});
+}
+el('flashlight-tap').onclick=tapFlashlight;
 const accepted=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyA','KeyS','KeyD','ShiftLeft','ShiftRight','Space','KeyE'];
 window.addEventListener('keydown',e=>{
  if(portraitPhone.matches)return;
+ if(!coachLayer.hidden){if(e.code==='Escape'){e.preventDefault();if(!e.repeat)finishCoach()}return}
  if(reader.open){
   if(e.code==='KeyE'||e.code==='Escape'){e.preventDefault();if(!e.repeat)putPaperAway()}
   return;
@@ -818,6 +956,7 @@ window.addEventListener('keydown',e=>{
   e.preventDefault();if(!e.repeat)stealthAction(e.code==='KeyC'?'crouch':'whistle');return
  }
  if(!paused&&e.code==='KeyQ'){if(!e.repeat)toggleAim();e.preventDefault();return}
+ if(!paused&&e.code==='KeyL'){if(!e.repeat)tapFlashlight();e.preventDefault();return}
  if(!paused&&!game.grip&&(nearbyAction()||game.nearbyCan)&&e.code==='KeyE'){e.preventDefault();if(!e.repeat)operate();return}
  if(!paused&&e.code==='KeyF'){e.preventDefault();if(!e.repeat)defend();return}
  if(!paused&&(game.mechanism==='challenge'||game.mechanism==='override'||game.mechanism==='match')&&/^Digit[1-6]$/.test(e.code)){
@@ -841,7 +980,7 @@ const portraitPhone=matchMedia('(any-pointer:coarse) and (orientation:portrait)'
 const rotateNotice=el('rotate-device');
 let movement=null;
 const heldButtons=new Map();
-function canUsePad(){return ready&&!paused&&!portraitPhone.matches&&!game.reading&&!game.mechanism&&game.outcome==='play'}
+function canUsePad(){return ready&&!paused&&coachLayer.hidden&&!portraitPhone.matches&&!game.reading&&!game.mechanism&&game.outcome==='play'}
 function endMovement(){
  if(!movement)return;
  const id=movement.id;movement=null;stick.x=stick.y=0;
@@ -857,7 +996,7 @@ function resetTouch(){
  heldButtons.clear();touch.run=false;touch.act=false;
 }
 function updateOrientation(){
- clearInput();previous=0;
+ clearInput();previous=0;scoreClock();
  if(portraitPhone.matches){
   if(!rotateNotice.open)rotateNotice.showModal();
  }else if(rotateNotice.open)rotateNotice.close();
@@ -1039,7 +1178,7 @@ function drawZombie(z){
   const footRegistration=[0,4,9,15.5,19.5][f-1143];
   spriteX=z.recoilX-z.face*Math.min(z.recoilRoom,footRegistration*z.scale);
  }
- sprite(f,spriteX,z.y,facing,z.scale);
+ if(!zombieArt?.draw(ctx,zombieArt.choose(z),f,spriteX,z.y,facing,z.scale))sprite(f,spriteX,z.y,facing,z.scale);
  if(z.phase==='awake'&&z.trail==='scan'){
   ctx.save();ctx.translate(z.x+16*z.scale,z.y-78*z.scale);
   ctx.font='bold 18px monospace';ctx.lineWidth=3;ctx.strokeStyle='#2a2422';ctx.fillStyle='#efd59a';
@@ -2107,7 +2246,7 @@ function render(){
  ctx.imageSmoothingEnabled=false;
  if(level===laundry)ctx.drawImage(bloodLayer,0,0,bloodLayer.width*2,bloodLayer.height*2);
  if(level.challenge)drawMission();
- for(const w of game.pulses){if(w.kind==='clutch')continue;ctx.globalAlpha=Math.max(0,1-w.t/.66)*.65;ctx.strokeStyle=w.kind==='grip'?'#ffad68':'#f5d98a';ctx.lineWidth=w.kind==='run'?1.5:2.5;
+ for(const w of game.pulses){if(w.kind==='clutch'||noiseArt.handles(w.kind))continue;ctx.globalAlpha=Math.max(0,1-w.t/.66)*.65;ctx.strokeStyle=w.kind==='grip'?'#ffad68':'#f5d98a';ctx.lineWidth=2.5;
   const r=Math.max(1,w.r*Math.min(1,w.t/.46));ctx.beginPath();ctx.ellipse(w.x,w.y,r,r*.65,0,0,Math.PI*2);ctx.stroke()}
  ctx.globalAlpha=1;ctx.imageSmoothingEnabled=false;for(const c of game.cans)if(c!==game.heldCan&&!c.flight)drawCan(c);
  const order=[...game.zombies,game.player].sort((a,b)=>Number(b.phase==='down'&&b.age>=.46)-Number(a.phase==='down'&&a.age>=.46)||a.y-b.y);
@@ -2142,6 +2281,8 @@ function render(){
   ctx.fillRect(x,y,Math.max(2,Math.round(w*z.suspicion)),6);
   ctx.restore();
  }
+ stageLighting.draw(ctx,game,level);
+ for(const wave of game.pulses)noiseArt.draw(ctx,wave);
  if(aiming&&aimPoint){
   ctx.save();ctx.translate(aimPoint.x,aimPoint.y);ctx.strokeStyle=game.canLand(aimPoint)?'#ffe095':'#fc816c';ctx.lineWidth=3;
   ctx.beginPath();ctx.ellipse(0,0,16,8,0,0,Math.PI*2);ctx.moveTo(-5,0);ctx.lineTo(5,0);ctx.stroke();ctx.restore();
@@ -2195,6 +2336,7 @@ function roomObjective(){
  if(!s.entered)return 'Marque a entrada no painel';
  return s.clamped?'Marque a saída no painel':'Trave o freio da vagoneta';
 }
+let noiseReadout=0;
 function hud(){
  railStatusHud();
  consultClues.disabled=!ready||Boolean(game.grip)||paused||game.outcome!=='play';
@@ -2206,10 +2348,19 @@ function hud(){
  el('whistle').disabled=paused||!!g||!!game.canAction||!!game.mechanism||game.outcome!=='play'||game.elapsed<game.whistleReady;
  const noticed=game.zombies.reduce((peak,z)=>z.phase==='sleep'?Math.max(peak,z.suspicion):peak,0);
  const suspicious=noticed>.12;
- const meter=el('awareness'),percent=Math.min(100,Math.round(100*noticed));
+ const p=game.player,repair=el('flashlight-tap');
+ repair.hidden=!game.flashlight.failed||!game.flashlightActionReady;
+ const steps=p.moving&&!game.canAction&&!game.service&&!g?(p.crouched?.11:.32+.49*p.runAmount)*(game.masked?.26:1):0;
+ const pulse=game.pulses.reduce((peak,w)=>{
+  const own=w.kind==='whistle'?.95:w.kind==='lampTap'?.23:w.footstep?(w.kind==='metal'?.91:.80):0;
+  return Math.max(peak,own*Math.max(0,1-w.t/(w.kind==='lampTap'?.26:.61)));
+ },0);
+ const target=Math.max(steps,pulse);
+ noiseReadout=target>=noiseReadout?target:Math.max(target,noiseReadout-.10);
+ const meter=el('awareness'),percent=Math.min(100,Math.round(100*noiseReadout));
  if(Number(meter.getAttribute('aria-valuenow'))!==percent){
   meter.setAttribute('aria-valuenow',String(percent));
-  meter.style.setProperty('--notice',percent+'%');
+  meter.style.setProperty('--noise-sweep',percent*2.5+'deg');
   meter.classList.toggle('high',percent>=75);
  }
  const player=game.player;
@@ -2259,7 +2410,7 @@ function hud(){
  mechanismHud();renderFtue(noticed);
  if(game.nearbyMechanism&&game.elapsed>=game.messageUntil)hint='';
  if(suspicious&&!g&&!near&&!game.mechanism&&!game.nearbyMechanism){
-  hint=game.player.moving?'Ele percebeu os passos. Pare para a barra baixar.':'Fique imóvel até a barra baixar.';
+  hint=game.player.moving?'Ele percebeu seus passos. Pare um pouco.':'Fique imóvel até o zumbi relaxar.';
  }
  if(game.messageUntil>game.elapsed)hint=game.message;
  if(level.challenge?.signal&&game.railClear&&!game.powered)hint='';
@@ -2270,11 +2421,12 @@ function hud(){
  setLabel('flare-stock',game.hasFlare?'Sinalizador 1/1':'Sinalizador 0/1');
  setLabel('mobile-flare-stock',game.hasFlare?'Sinal 1/1':'Sinal 0/1');
  phaseStartHud();
+ if(!coachLayer.hidden)positionCoach();
 }
 const phaseStartCard=el('phase-objective');
 let phaseStartShown=false;
 function phaseStartHud(){
- const visible=!paused&&!portraitPhone.matches&&game.outcome==='play'&&!game.mechanism&&!game.reading&&!game.grip&&game.elapsed<2.8;
+ const visible=!paused&&coachLayer.hidden&&!portraitPhone.matches&&game.outcome==='play'&&!game.mechanism&&!game.reading&&!game.grip&&el('lead-body').hidden&&game.elapsed<2.8;
  if(visible&&!phaseStartShown){
   setLabel('phase-objective-text',el('objective').textContent);
   phaseStartShown=true;
@@ -2283,10 +2435,12 @@ function phaseStartHud(){
 }
 let lastHud=-Infinity;
 function loop(t){
+ scoreClock();
  syncRoomAudio();
  if(portraitPhone.matches){previous=0;requestAnimationFrame(loop);return}
  const elapsed=previous?Math.max(0,(t-previous)/1000):0,delta=Math.min(elapsed,.08);previous=t;
- if(!paused&&!portraitPhone.matches&&!game.reading&&game.outcome==='play'){
+ const live=!paused&&coachLayer.hidden&&!document.hidden&&game.outcome==='play';
+ if(live&&!game.reading){
   const count=Math.max(1,Math.ceil(delta/.0167)),controls=input();
   if(ftue){
    for(let i=0;i<count;i++){

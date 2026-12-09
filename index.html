@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pt-BR" data-campaign-mode="test"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#081817"><title>Passo Morto · Farmácia</title><link rel="stylesheet" href="style.css?v=rota-6"></head>
+<html lang="pt-BR" data-campaign-mode="test"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#081817"><title>Passo Morto · Farmácia</title><link rel="stylesheet" href="style.css?v=fuga-2"></head>
 <body><main>
 <header class="king-hud">
  <div class="identity"><div class="crest" aria-hidden="true"><b class="cross">✚</b><i class="crest-lock"></i></div><div><small id="level-number">FASE 01</small><h1 id="map-title">Farmácia</h1></div></div>
@@ -8,12 +8,9 @@
 </header>
 <div id="screen-feedback" role="status" hidden></div>
 <section class="play" id="field"><div class="hud-rail">
- <div class="stealth-strip"><div class="sense"><i class="hud-icon steps" aria-hidden="true"></i><span>Percepção</span><div id="awareness" role="meter" aria-label="Quanto os zumbis percebem seus passos" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div></div>
- <div class="situation"><i id="lamp" aria-hidden="true">!</i><span id="state">Em silêncio</span></div></div>
+ <div class="stealth-strip"><div class="situation"><i id="lamp" aria-hidden="true">!</i><span id="state">Em silêncio</span></div></div>
  <div class="mobile-stats"><span id="mobile-counter">0 despertos</span><span id="mobile-flare-stock">Sinal 1/1</span></div>
- <div class="field-readouts"><div id="clock" hidden><i class="hud-icon timer" aria-hidden="true"></i><span id="clock-label" class="wide-hud-label"></span><span id="clock-label-short" class="compact-hud-label"></span><strong id="clock-value"></strong></div><div id="cycle" hidden></div>
- <aside class="lead" aria-labelledby="lead-label"><button id="lead-toggle" aria-expanded="true" aria-controls="lead-body"><i class="hud-icon note-icon" aria-hidden="true"></i><small id="lead-label">Pista atual</small><span aria-hidden="true" class="fold"></span></button>
- <div id="lead-body"><span id="current-lead" aria-live="polite" aria-atomic="true"></span><div id="hint-shop" hidden><small id="hint-wallet"></small><div><button type="button"></button><button type="button"></button><button type="button"></button></div></div></div></aside></div>
+ <div class="field-readouts"><div id="clock" hidden><i class="hud-icon timer" aria-hidden="true"></i><span id="clock-label" class="wide-hud-label"></span><span id="clock-label-short" class="compact-hud-label"></span><strong id="clock-value"></strong></div><div id="cycle" hidden></div></div>
  </div><div class="arena"><canvas tabindex="0" aria-label="Fase na farmácia. Use WASD ou as setas para andar. Shift para correr e segure Espaço para escapar de um agarrão."></canvas>
 <div id="phase-objective" role="status" aria-atomic="true" hidden>
  <i class="hud-icon sight" aria-hidden="true"></i><div><small>Objetivo</small><strong id="phase-objective-text"></strong></div>
@@ -24,6 +21,16 @@
  </div>
  <button id="ftue-skip" type="button" aria-label="Pular tutorial">Pular</button>
 </aside>
+<div class="floor-hud" aria-label="Instrumentos">
+ <div class="noise-clock" id="awareness" role="meter" aria-label="Ruído da personagem" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+  <div class="noise-face" aria-hidden="true"><i class="noise-needle"></i><i class="hud-icon steps"></i></div><small aria-hidden="true">Ruído</small>
+ </div>
+ <aside class="lead" aria-labelledby="lead-label">
+  <button id="lead-toggle" type="button" aria-expanded="false" aria-controls="lead-body"><i class="hud-icon note-icon" aria-hidden="true"></i><small id="lead-label">Dica</small><span aria-hidden="true" class="fold"></span></button>
+  <div id="lead-body" hidden><span id="current-lead" aria-live="polite" aria-atomic="true"></span><div id="hint-shop" hidden><small id="hint-wallet"></small><div><button type="button"></button><button type="button"></button><button type="button"></button><button type="button"></button></div></div></div>
+ </aside>
+</div>
+<button id="flashlight-tap" type="button" hidden>Bater na lanterna <kbd>L</kbd></button>
 <div id="mobile-controls" aria-label="Controles de toque">
  <p id="mobile-move-tip">Arraste no chão para andar</p>
  <div id="stick" hidden aria-hidden="true"><i></i></div>
@@ -47,6 +54,12 @@
 <footer><div class="readout"><span id="counter">0 despertos</span><span id="flare-stock" title="Uma carga por fase. Use durante um agarrão.">Sinalizador 1/1</span></div><div class="keys"><kbd>WASD</kbd> / <kbd>↑↓←→</kbd> andar <kbd>C</kbd> abaixar <kbd>R</kbd> assobiar <kbd>Shift</kbd> correr <kbd>Espaço</kbd> soltar <kbd>F</kbd> sinalizador</div></footer>
 
 </main>
+<section id="ftue-spot" role="dialog" aria-modal="true" aria-labelledby="ftue-spot-title" aria-describedby="ftue-spot-copy" hidden>
+ <div id="ftue-spot-note">
+  <small>Guia</small><h2 id="ftue-spot-title"></h2><p id="ftue-spot-copy"></p>
+  <button id="ftue-understood" type="button">Entendi</button><button id="ftue-spot-skip" type="button">Pular tutorial</button>
+ </div>
+</section>
 <section id="route-map" aria-labelledby="route-title" role="dialog" aria-modal="true" hidden>
  <header class="route-head">
   <button id="route-back" class="route-control" type="button" aria-label="Voltar à partida"><span class="route-back-arrow" aria-hidden="true"></span> Voltar</button>
@@ -98,4 +111,4 @@
  <button type="button" id="journal-back" hidden>Voltar às pistas</button>
  <button type="button" id="put-paper-away" autofocus>Voltar à sala <span aria-hidden="true">↵</span></button>
 </dialog>
-<script src="world.js?v=rota-1"></script><script src="foreground.js"></script><script src="assets/quadros.js"></script><script src="mapa-campanha.js?v=rota-2"></script><script src="game.js?v=rota-2"></script></body></html>
+<script src="world.js?v=fuga-2"></script><script src="foreground.js"></script><script src="assets/quadros.js"></script><script src="mapa-campanha.js?v=rota-2"></script><script src="ambiente.js?v=fuga-2"></script><script src="assets/zumbis/quadros.js?v=fuga-2"></script><script src="arte-zumbis.js?v=fuga-2"></script><script src="game.js?v=fuga-2"></script></body></html>

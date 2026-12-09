@@ -1,0 +1,186 @@
+"use strict";
+
+// Light is a render layer. The world's sight, noise and collision stay independent.
+const stageLighting=(()=>{
+ const RANGE=425, HALF=Math.PI*.31,turn=Math.PI*2;
+ const segsByLevel=new WeakMap();
+ let shade=null,shadeCtx=null,lastStaticFan=null;
+ const cross=(ax,ay,bx,by)=>ax*by-ay*bx;
+ const rect=([l,t,r,b])=>[[l,t],[r,t],[r,b],[l,b]];
+ const boxes=(points)=>{
+  const x=points.map(p=>p[0]),y=points.map(p=>p[1]);
+  return [Math.min(...x),Math.min(...y),Math.max(...x),Math.max(...y)];
+ };
+ const segmentize=(points,ignoreInside=false)=>({points,box:boxes(points),ignoreInside,
+  segments:points.map((p,i)=>[p,points[(i+1)%points.length]])});
+ function insideShape(points,x,y){
+  let odd=false;
+  for(let i=0,j=points.length-1;i<points.length;j=i++){
+   const [ax,ay]=points[j],[bx,by]=points[i];
+   if((ay>y)!==(by>y)&&x<(bx-ax)*(y-ay)/(by-ay)+ax)odd=!odd;
+  }
+  return odd;
+ }
+ function simplify(list,tolerance){
+  if(list.length<=2)return list;
+  const a=list[0],b=list[list.length-1],vx=b[0]-a[0],vy=b[1]-a[1],d=vx*vx+vy*vy;
+  let top=tolerance*tolerance,at=-1;
+  for(let i=1;i<list.length-1;i++){
+   const [x,y]=list[i],u=d?Math.max(0,Math.min(1,((x-a[0])*vx+(y-a[1])*vy)/d)):0;
+   const r=(x-a[0]-u*vx)**2+(y-a[1]-u*vy)**2;
+   if(r>top){top=r;at=i;}
+  }
+  return at<0?[a,b]:simplify(list.slice(0,at+1),tolerance).slice(0,-1).concat(simplify(list.slice(at),tolerance));
+ }
+ function traced(path){
+  const result=[];
+  for(const part of path.split(/[Mm]/).slice(1)){
+   const ps=[...part.matchAll(/(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/g)].map(m=>[Number(m[1]),Number(m[2])]);
+   if(ps.length>=4){
+    const lightOutline=simplify([...ps,ps[0]],4.5).slice(0,-1);
+    if(lightOutline.length>=3)result.push(segmentize(lightOutline,true));
+   }
+  }
+  return result;
+ }
+ function staticShapes(stage){
+  let shapes=segsByLevel.get(stage);if(shapes)return shapes;
+  const [l,t,r,b]=stage.bounds;
+  const rim=rect([l-12,Math.max(2,t-48),r+12,b+12]);
+  shapes=[segmentize(rim),...(stage.footprints??stage.walls).map(q=>segmentize(rect(q),true))];
+  const foreground=typeof foregroundArt==='undefined'?null:foregroundArt[stage.image];
+  for(const [,bounds,path] of foreground??[]){
+   if(bounds[2]-bounds[0]<28||bounds[3]-bounds[1]<25)continue;
+   shapes.push(...traced(path));
+  }
+  segsByLevel.set(stage,shapes);return shapes;
+ }
+ function standing(z){
+  if(!['awake','strike','hold','recoil'].includes(z.phase)&&(z.phase!=='stir'||z.age<1.30))return null;
+  const x=z.x,y=z.y,s=z.scale,side=z.lookX*z.lookX>.36;
+  const w=(side?12:15)*s;
+  return segmentize([
+   [x-.67*w,y-59*s],[x+.49*w,y-61*s],[x+w,y-44*s],[x+w*.8,y-14*s],
+   [x+w*.4,y-2*s],[x-w*.52,y-2*s],[x-.83*w,y-14*s],[x-w,y-43*s]
+  ],true);
+ }
+ function within([l,t,r,b],x,y,radius){
+  return (x-Math.max(l,Math.min(r,x)))**2+(y-Math.max(t,Math.min(b,y)))**2<=radius*radius;
+ }
+ function nearestRay(x,y,dx,dy,segments,range){
+  let best=range;
+  for(const [[ax,ay],[bx,by]] of segments){
+   const sx=bx-ax,sy=by-ay,den=cross(dx,dy,sx,sy);if(Math.abs(den)<1e-6)continue;
+   const px=ax-x,py=ay-y,d=cross(px,py,sx,sy)/den;
+   if(d<=1.2||d>=best)continue;
+   const at=cross(px,py,dx,dy)/den;
+   if(at>=0&&at<=1)best=d;
+  }
+  return Math.min(range,best+1.7);
+ }
+ function heading(p){
+  if(p.dir==='back')return -Math.PI/2;
+  if(p.dir==='front')return Math.PI/2;
+  return p.face<0?Math.PI:0;
+ }
+ function compute(stage,zombies,p,range=RANGE){
+  const direction=heading(p),x=p.x,y=p.y-(13+35*(1-Math.min(1,p.low||0)));
+  const cover=staticShapes(stage);
+  const movingCover=[];
+  for(const z of zombies){
+   if((z.x-x)**2+(z.y-y)**2>(range+125)**2)continue;
+   const s=standing(z);
+   if(s&&within(s.box,x,y,range)&&!insideShape(s.points,x,y))movingCover.push(s);
+  }
+  if(!movingCover.length&&lastStaticFan?.stage===stage&&lastStaticFan.x===x&&lastStaticFan.y===y&&lastStaticFan.direction===direction&&lastStaticFan.range===range)return lastStaticFan;
+  const shapes=cover.filter(s=>within(s.box,x,y,range)&&(!s.ignoreInside||!insideShape(s.points,x,y))).concat(movingCover);
+  const segs=shapes.flatMap(s=>s.segments),angles=[];
+  for(let i=0;i<=40;i++)angles.push(-HALF+2*HALF*i/40);
+  for(const {points} of shapes)for(const [a,b] of points){
+   const angle=(Math.atan2(b-y,a-x)-direction+Math.PI+turn)%turn-Math.PI;
+   if(Math.abs(angle)<HALF-.002&&Math.hypot(a-x,b-y)<range+28)angles.push(angle-.0015,angle+.0015);
+  }
+  angles.sort((a,b)=>a-b);
+  const fan=angles.map(angle=>{
+   const dx=Math.cos(angle+direction),dy=Math.sin(angle+direction),d=nearestRay(x,y,dx,dy,segs,range);
+   return [x+d*dx,y+d*dy];
+  });
+  const result={stage,x,y,fan,segments:segs,direction,range};
+  if(!movingCover.length)lastStaticFan=result;
+  return result;
+ }
+ const fixtures={
+  1:[[1121,276,104,.36]],
+  2:[[855,219,118,.37]],
+  3:[[1344,333,83,.30]],
+  4:[[395,285,95,.28]],
+  5:[[374,323,96,.31],[1242,382,74,.26]],
+  6:[[1291,310,84,.25]],
+  7:[[667,507,109,.31]],
+  8:[[286,345,100,.30]],
+  9:[[1184,383,87,.29]],
+  10:[[754,286,94,.28]],
+  11:[[1091,256,95,.24]]
+ };
+ function reveal(paint,x,y,r,alpha){
+  const g=paint.createRadialGradient(x,y,r*.12,x,y,r);
+  g.addColorStop(0,'rgba(0,0,0,'+alpha+')');g.addColorStop(1,'rgba(0,0,0,0)');
+  paint.fillStyle=g;paint.fillRect(x-r,y-r,2*r,2*r);
+ }
+ function revealNearby(paint,{x,y,segments},r,alpha){
+  paint.save();paint.beginPath();
+  for(let i=0;i<40;i++){
+   const a=turn*i/40,dx=Math.cos(a),dy=Math.sin(a),d=nearestRay(x,y,dx,dy,segments,r);
+   i?paint.lineTo(x+d*dx,y+d*dy):paint.moveTo(x+d*dx,y+d*dy);
+  }
+  paint.closePath();paint.clip();reveal(paint,x,y,r,alpha);paint.restore();
+ }
+ function draw(ctx,game,stage){
+  if(!shade){shade=document.createElement('canvas');shadeCtx=shade.getContext('2d')}
+  const w=ctx.canvas.width,h=ctx.canvas.height,paint=shadeCtx,view=ctx.getTransform(),p=game.player;
+  if(shade.width!==w||shade.height!==h){shade.width=w;shade.height=h}
+  paint.setTransform(1,0,0,1,0,0);paint.globalCompositeOperation='copy';
+  paint.fillStyle=stage.number===1?'rgba(3,12,16,.86)':'rgba(3,11,15,.90)';
+  paint.fillRect(0,0,w,h);
+  paint.setTransform(view);paint.globalCompositeOperation='destination-out';
+  for(const [x,y,r,a] of fixtures[stage.number]??[]){
+   const s=(game.elapsed+stage.number*1.29+x*.018)%15.7;
+   const dip=s>8.07&&s<8.27||s>8.56&&s<8.94;
+   reveal(paint,x,y,r,a*(dip?.14:1));
+  }
+  // Keep the existing glowing exit sign as a landmark, not a reveal of the corridor.
+  if(stage.number===1)reveal(paint,1522,195,35,.45);
+  const lit=game.flashlight?.lit!==false;
+  const fan=compute(stage,game.zombies,p);
+  revealNearby(paint,fan,89,lit?.65:.31);
+  if(lit){
+   paint.save();paint.beginPath();paint.moveTo(fan.x,fan.y);
+   for(const v of fan.fan)paint.lineTo(...v);
+   paint.closePath();paint.clip();
+   const ray=paint.createRadialGradient(fan.x,fan.y,0,fan.x,fan.y,RANGE);
+   ray.addColorStop(0,'rgba(0,0,0,1)');ray.addColorStop(.68,'rgba(0,0,0,.96)');
+   ray.addColorStop(.91,'rgba(0,0,0,.69)');ray.addColorStop(1,'rgba(0,0,0,0)');
+   paint.fillStyle=ray;paint.fillRect(fan.x-RANGE,fan.y-RANGE,2*RANGE,2*RANGE);paint.restore();
+  }
+  ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(shade,0,0);ctx.restore();
+ }
+ return {draw,compute,nearestRay};
+})();
+
+const noiseArt=(()=>{
+ let sheet=null;
+ // x/y/width/height are in the final raster sheet.
+ const cells=[[155,319,117,100],[529,247,220,194],[882,173,409,318],[1426,270,220,155],[1921,299,97,93]];
+ const effects={run:0,metal:1,lure:2,whistle:3,lampTap:4};
+ function draw(ctx,w){
+  const index=effects[w.kind];
+  if(index==null||w.t>.46)return;
+  if(!sheet){sheet=new Image();sheet.src='assets/efeitos/ruidos.webp'}
+  if(!sheet.complete||!sheet.naturalWidth)return;
+  const [x,y,sw,sh]=cells[index];if(!sw||!sh)return;
+  const f=Math.min(1,w.t/.43),width=[59,65,84,54,37][index]*(.76+.29*f),height=width*sh/sw;
+  ctx.save();ctx.globalAlpha=(1-f)**.63;ctx.imageSmoothingEnabled=false;
+  ctx.drawImage(sheet,x,y,sw,sh,w.x-width/2,w.y-height*.54-(index===3?114:index===4?76:7),width,height);ctx.restore();
+ }
+ return {draw,handles:kind=>Object.hasOwn(effects,kind)};
+})();
