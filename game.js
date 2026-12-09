@@ -142,6 +142,128 @@ function updateHints(){
  const text=requestedHint;
  if(lead.textContent!==text)lead.textContent=text;
 }
+// The guide observes the room. It never gates a control, objective or exit.
+const ftuePanel=level.number<=2?el('ftue'):null;
+const ftueNodes=ftuePanel?[el('ftue-step'),el('ftue-title'),el('ftue-copy'),el('ftue-skip')]:[];
+const ftueReplay=ftuePanel?el('ftue-replay'):null;
+const ftueMedia=ftuePanel?matchMedia('(any-pointer:coarse)'):null;
+let ftueInput=null;
+const ftueKey='passo-morto.ftue.v1.'+level.number;
+function ftueStorage(write=false){
+ for(const name of ['localStorage','sessionStorage']){
+  try{
+   const storage=window[name];
+   if(write){storage.setItem(ftueKey,'1');return true}
+   if(storage.getItem(ftueKey)==='1')return true;
+  }catch{}
+ }
+ return false;
+}
+function createFtue(stage,dismissed,remember){
+ let active=!dismissed,stored=dismissed;
+ let walked,bodyStart,bodyTravel,noticedPeak,settled,grate,grateCrossed,foundLocker;
+ function reset(){
+  walked=0;bodyStart=null;bodyTravel=null;noticedPeak=0;settled=false;
+  grate=null;grateCrossed=false;foundLocker=false;
+ }
+ reset();
+ function dismiss(){
+  active=false;
+  if(!stored){remember();stored=true}
+ }
+ function edge([l,t,r,b],x,y){
+  return x<=l?0:y<=t?1:x>=r?2:y>=b?3:-1;
+ }
+ function observe(run,x,y,travelInput){
+  const p=run.player,travel=Math.hypot(p.x-x,p.y-y);
+  if(run.grip||run.canAction||run.service||(!travelInput&&travel>=.001)){bodyStart=null;grate=null;return}
+  if(!travelInput||!p.moving||travel<.001||p.rise||p.descent)return;
+  if(stage.number===1){
+   walked+=travel;
+   if(bodyTravel!==null)return;
+   const near=p.crouched&&p.low>=.9&&stage.beds.some(([bx,by])=>Math.hypot(p.x-bx,p.y-(by-26))<108);
+   if(!near){bodyStart=null;return}
+   bodyStart??={x:p.x,y:p.y};
+   if(Math.hypot(p.x-bodyStart.x,p.y-bodyStart.y)>=76)bodyTravel=walked;
+  }else if(!grateCrossed){
+   const index=stage.grates.findIndex(rect=>inside(p,rect));
+   if(grate&&index!==grate.index){
+    const exit=edge(stage.grates[grate.index],p.x,p.y);
+    if(grate.entry>=0&&exit>=0&&exit!==grate.entry&&Math.hypot(p.x-grate.x,p.y-grate.y)>=28)grateCrossed=true;
+    grate=null;
+   }
+   if(index>=0&&!grate)grate={index,x,y,entry:edge(stage.grates[index],x,y)};
+  }
+ }
+ function step(run,noticed){
+  if(stage.number===2){
+   if(run.powered)return 'exit';
+   if(run.hasKey)return run.mechanism==='circuit'?'circuit':'panel';
+   if(run.mechanism==='lock')return 'pins';
+   if(run.pins||run.nearbyMechanism==='lock')foundLocker=true;
+   return grateCrossed||foundLocker?'locker':'grate';
+  }
+  const p=run.player,[l,t,r,b]=stage.exit;
+  const nearExit=Math.hypot(p.x-(l+r)/2,p.y-(t+b)/2)<=160;
+  if(nearExit)return 'exit';
+  if(bodyTravel===null){
+   if(walked<34)return 'walk';
+   return p.crouched?'bodies':'crouch';
+  }
+  if(noticed>.12)noticedPeak=Math.max(noticedPeak,noticed);
+  if(!p.moving&&noticedPeak-noticed>=.10)settled=true;
+  return settled||walked-bodyTravel>=90?'exit':'awareness';
+ }
+ return {get active(){return active},reset,dismiss,observe,step,replay(){active=true}};
+}
+const ftue=ftueNodes.length&&ftueNodes.every(Boolean)?
+ createFtue(level,ftueStorage()||campaign.best(level.number)>0,()=>ftueStorage(true)):null;
+const ftueIsTouch=()=>ftueInput===null?Boolean(ftueMedia?.matches):ftueInput==='touch';
+function ftueLesson(step,touchUi,noticed){
+ const stop=noticed>.12?'A barra Percepção subiu. Pare até baixar. ':'';
+ const interact=touchUi?'Toque em Interagir (mão), que mostra “Abrir” de perto.':'Chegue perto e pressione E para interagir.';
+ if(level.number===1)return {
+  walk:[1,'Primeiros passos',touchUi?'Arraste no chão para caminhar um pouco.':'Use WASD ou as setas para caminhar um pouco.'],
+  crouch:[2,'Abaixe-se',stop+(touchUi?'Toque em Abaixar antes de passar pelos corpos.':'Pressione C para abaixar antes de passar pelos corpos.')],
+  bodies:[3,'Passe entre os corpos',stop+'Engatinhe pelo corredor e contorne os corpos. Se pisar neles, podem agarrar sua bota.'],
+  awareness:[4,'Olhe a barra Percepção','Se a barra subir, pare até baixar. Se encher, um zumbi acorda.'],
+  exit:[5,'Procure a saída',stop+'Vá até a luz verde no alto à direita. Se a Percepção subir, pare um pouco.']
+ }[step];
+ return {
+  grate:[1,'Metal faz barulho',game.masked?'O HUD mostra “Passos encobertos”. Caminhe sobre a grelha enquanto a centrífuga gira.':
+   'Veja “Centrífuga em” no HUD. Espere “Passos encobertos” e caminhe sobre o metal.'],
+  locker:[2,'Procure o armário','O armário com cadeado fica no alto à esquerda. '+interact],
+  pins:[3,'Firme os dois pinos','Aperte quando o ponteiro estiver na faixa clara.'],
+  panel:[4,'Leve a chave ao painel','Os dois pinos estão firmes. Vá ao quadro ao lado da porta da doca. '+interact],
+  circuit:[5,'Leve energia ao motor','Gire as quatro curvas. As que recebem energia acendem.'],
+  exit:[6,'Saia pela doca','A energia chegou ao motor. Atravesse a porta de metal sob a placa DOCA.']
+ }[step];
+}
+function renderFtue(noticed=0){
+ if(!ftue)return;
+ if(ftueReplay){
+  ftueReplay.hidden=!ready||!paused||choosing||briefing||phoneEntry||game.outcome!=='play';
+  const label=ftue.active?'Ver tutorial':'Rever tutorial';
+  if(ftueReplay.textContent!==label)ftueReplay.textContent=label;
+ }
+ if(!ready||!ftue.active||paused||portraitPhone.matches||game.outcome!=='play'||game.reading||game.grip){
+  ftuePanel.hidden=true;return;
+ }
+ const step=ftue.step(game,noticed);
+ ftuePanel.dataset.step=step;
+ if(game.mechanism){ftuePanel.hidden=true;return}
+ const [n,title,copy]=ftueLesson(step,ftueIsTouch(),noticed);
+ setLabel('ftue-step','Guia · '+n+'/'+(level.number===1?5:6));
+ setLabel('ftue-title',title);setLabel('ftue-copy',copy);
+ ftuePanel.hidden=false;
+}
+if(ftue){
+ ftueNodes[3].onclick=()=>{ftue.dismiss();renderFtue();canvas.focus({preventScroll:true})};
+ if(ftueReplay)ftueReplay.onclick=()=>{
+  if(!ready||!paused||choosing||phoneEntry||briefing||game.outcome!=='play')return;
+  ftue.replay();pause();
+ };
+}
 const clueTotal=level.records||level.photos?(level.photos?.length??0)+(level.records?.length??(level.challenge.drawers?2:1)):0;
 const clueTrack=el('clue-track');
 if(clueTotal){
@@ -420,11 +542,21 @@ function mechanismHud(){
   el('mechanism-title').textContent='Fechadura · pino '+(game.pins+1)+'/2';
   el('needle').style.left=(100*game.needle)+'%';
   el('target-zone').style.left=(100*lo)+'%';el('target-zone').style.width=(100*(hi-lo))+'%';
-  const msg=game.missUntil>game.elapsed?'Bateu no metal!':game.pins?'1º pino preso':'';
-  if(el('lock-feedback').textContent!==msg)el('lock-feedback').textContent=msg;
+  const touchUi=ftueIsTouch();
+  if(el('lock-instruction'))setLabel('lock-instruction','Firme dois pinos. Aperte dentro da faixa clara.');
+  setLabel('pin',touchUi?'Firmar pino':'Firmar pino · E');
+  setLabel('lock-feedback',game.missUntil>game.elapsed?'Fora da faixa. Fez barulho.':
+   game.pins?'1/2 firme. Acerte de novo.':'0/2 pinos firmes.');
  }else{
   el('mechanism-title').textContent='Painel da doca';
   const path=game.circuitPath(),symbols=['└','┌','┐','┘'];
+  if(el('circuit-instruction'))setLabel('circuit-instruction','Ligue a Entrada ao Motor com as quatro curvas. As que recebem energia acendem.');
+  if(el('circuit-controls'))setLabel('circuit-controls',ftueIsTouch()?'Toque numa curva para girar.':'Use 1–4 ou clique numa curva.');
+  const feedback=el('circuit-feedback');
+  if(feedback){
+   setLabel('circuit-feedback',path.lit.length?path.lit.length+'/4 curvas com energia.':'A corrente ainda não entrou na primeira curva.');
+   feedback.hidden=false;
+  }
   const names=['cima e direita','direita e baixo','baixo e esquerda','esquerda e cima'];
   tileButtons.forEach((b,i)=>{
    const current=game.turns[i];
@@ -577,6 +709,8 @@ function clearInput(){aiming=false;aimPoint=null;keys.clear();resetTouch();relea
 function overlay(){
  syncRoomAudio();syncDrum();
  const end=game.outcome!=='play';
+ if(game.outcome==='won')ftue?.dismiss();
+ renderFtue();
  document.body.classList.toggle('menu-open',paused||end);
  el('pause').setAttribute('aria-label',paused?'Continuar':'Pausar');
  el('cover').classList.toggle('choosing-phase',choosing);
@@ -623,7 +757,7 @@ function startOrPause(e){
 }
 el('choose').onclick=()=>{if(choosing){pause();return}pickerWasPaused=paused;choosing=true;paused=true;overlay()};
 el('pause').onclick=startOrPause;el('resume').onclick=startOrPause;
-el('retry').onclick=()=>{game.reset();resetHint();if(cargoStock)refreshCargo();else if(level.photos||luggageDetail||level.challenge?.signal)scenery=prepareScenery();phoneEntry=false;briefing=false;choosing=false;paused=false;previous=0;overlay();canvas.focus()};
+el('retry').onclick=()=>{game.reset();phaseStartShown=false;ftue?.reset();resetHint();if(cargoStock)refreshCargo();else if(level.photos||luggageDetail||level.challenge?.signal)scenery=prepareScenery();phoneEntry=false;briefing=false;choosing=false;paused=false;previous=0;overlay();canvas.focus()};
 window.addEventListener('blur',()=>{clearInput();if(autoFullscreenPending&&!document.hidden)return;if(ready&&game.elapsed>0&&!paused&&game.outcome==='play'){paused=true;overlay()}});
 const accepted=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyA','KeyS','KeyD','ShiftLeft','ShiftRight','Space','KeyE'];
 window.addEventListener('keydown',e=>{
@@ -636,6 +770,7 @@ window.addEventListener('keydown',e=>{
   if(aiming){toggleAim();return}
   if(!paused&&(game.mechanism||game.service?.kind==='fuse'))leaveMechanism();else pause();return
  }
+ if(ftue&&!paused&&(accepted.includes(e.code)||e.code==='KeyC'||/^Digit[1-4]$/.test(e.code)))ftueInput='keys';
  if(!paused&&(e.code==='KeyC'||e.code==='KeyR')){
   e.preventDefault();if(!e.repeat)stealthAction(e.code==='KeyC'?'crouch':'whistle');return
  }
@@ -683,12 +818,14 @@ function updateOrientation(){
  if(portraitPhone.matches){
   if(!rotateNotice.open)rotateNotice.showModal();
  }else if(rotateNotice.open)rotateNotice.close();
+ renderFtue();
 }
 portraitPhone.addEventListener('change',updateOrientation);
 rotateNotice.addEventListener('cancel',e=>e.preventDefault());
 updateOrientation();
 canvas.addEventListener('pointerdown',e=>{
  if(!canUsePad()||e.button!==0)return;
+ if(ftue&&e.pointerType==='touch')ftueInput='touch';
  if(e.pointerType==='touch'&&movement?.id===e.pointerId)return;
  canvas.focus({preventScroll:true});
  if(aiming){
@@ -732,6 +869,7 @@ for(const button of pad.querySelectorAll('button')){
  const id=button.id;
  button.addEventListener('pointerdown',e=>{
   if(e.button!==0||!canUsePad()||button.disabled||heldButtons.has(button))return;
+  if(ftue&&e.pointerType==='touch')ftueInput='touch';
   heldButtons.set(button,e.pointerId);button.setPointerCapture(e.pointerId);
   button.classList.add('held');e.preventDefault();
   if(id==='run')touch.run=true;
@@ -2037,13 +2175,14 @@ function hud(){
  setLabel('mobile-counter',n+(n===1?' desperto':' despertos'));
 
  updateHints();
- let hint=game.elapsed<5?'Passe entre os corpos e alcance a placa SAÍDA.':'';
+ let hint=!ftue?.active&&game.elapsed<5?'Passe entre os corpos e alcance a placa SAÍDA.':'';
  if(level===laundry){
   const spinning=game.masked,seconds=Math.ceil((spinning?8.5:game.cycle<4?4:14)-game.cycle);
   setLabel('cycle',spinning?'◉  Passos encobertos · '+seconds+' s':'○  Centrífuga em '+seconds+' s');
   el('cycle').classList.toggle('spinning',spinning);
   el('objective').textContent=game.powered?'Saia pela doca ↗':game.hasKey?'Religue a doca ↗':'Abra o armário ↖';
-  hint=game.atExit&&!game.hasKey?'Doca trancada. A chave está junto aos armários à esquerda.':game.elapsed<7?'As grades fazem barulho. Atravesse quando a centrífuga girar.':'';
+  hint=game.atExit&&!game.hasKey?'Doca trancada. A chave está junto aos armários à esquerda.':
+  !ftue?.active&&game.elapsed<7?'As grades fazem barulho. Atravesse quando a centrífuga girar.':'';
  }
  if(level.challenge){
   const alarm=game.alarm?.active;
@@ -2066,7 +2205,7 @@ function hud(){
   }
   hint=game.messageUntil>game.elapsed?game.message:game.atExit&&!game.powered?'A porta ainda está trancada.':'';
  }
- mechanismHud();
+ mechanismHud();renderFtue(noticed);
  if(game.nearbyMechanism&&game.elapsed>=game.messageUntil)hint='';
  if(suspicious&&!g&&!near&&!game.mechanism&&!game.nearbyMechanism){
   hint=game.player.moving?'Ele percebeu os passos. Pare para a barra baixar.':'Fique imóvel até a barra baixar.';
@@ -2079,6 +2218,17 @@ function hud(){
  setLabel('hint',g?(g.prone?'Ele agarrou sua bota. ':'Ele agarrou seu casaco. ')+escape+(game.hasFlare?' O sinalizador mata um e faz barulho.':''):hint);
  setLabel('flare-stock',game.hasFlare?'Sinalizador 1/1':'Sinalizador 0/1');
  setLabel('mobile-flare-stock',game.hasFlare?'Sinal 1/1':'Sinal 0/1');
+ phaseStartHud();
+}
+const phaseStartCard=el('phase-objective');
+let phaseStartShown=false;
+function phaseStartHud(){
+ const visible=!paused&&!portraitPhone.matches&&game.outcome==='play'&&!game.mechanism&&!game.reading&&!game.grip&&game.elapsed<2.8;
+ if(visible&&!phaseStartShown){
+  setLabel('phase-objective-text',el('objective').textContent);
+  phaseStartShown=true;
+ }
+ phaseStartCard.hidden=!visible;
 }
 let lastHud=-Infinity;
 function loop(t){
@@ -2087,7 +2237,13 @@ function loop(t){
  const elapsed=previous?Math.max(0,(t-previous)/1000):0,delta=Math.min(elapsed,.08);previous=t;
  if(!paused&&!portraitPhone.matches&&!game.reading&&game.outcome==='play'){
   const count=Math.max(1,Math.ceil(delta/.0167)),controls=input();
-  for(let i=0;i<count;i++)game.tick(delta/count,controls,elapsed/count);
+  if(ftue){
+   for(let i=0;i<count;i++){
+    const {x,y}=game.player,travelInput=(controls.x||controls.y)&&!game.grip&&!game.service&&!game.canAction&&!game.mechanism;
+    game.tick(delta/count,controls,elapsed/count);
+    ftue.observe(game,x,y,travelInput);
+   }
+  }else for(let i=0;i<count;i++)game.tick(delta/count,controls,elapsed/count);
   for(const type of game.events.splice(0))fx(type);
   if(game.outcome!=='play')overlay();
  }

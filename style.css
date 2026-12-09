@@ -334,3 +334,38 @@ body:has(#paper-reader[open]) :is(#hint,#interact,.touch){visibility:hidden}
  .sense>span{font-size:9px}
 }
 
+/* The guide floats above the room without shrinking the playfield or catching drags. */
+#ftue{position:absolute;z-index:1;top:9px;left:9px;max-width:min(365px,67%);display:flex;align-items:flex-start;gap:9px;padding:8px 8px 8px 10px;border:1px solid #947e50;border-left:3px solid #dfb76b;border-radius:4px;background:#0d271fea;color:var(--cream);pointer-events:none}
+#ftue .ftue-instruction{min-width:0}
+#ftue-step{color:var(--gold);font-size:9px;letter-spacing:.1em}
+#ftue-title{display:block;margin-top:2px;font:700 17px/1.05 Georgia,serif;color:#f8e8b9}
+#ftue-copy{margin:3px 0 0;font:500 13px/1.24 system-ui;color:#e9e9d5;text-wrap:pretty}
+#ftue-skip{flex:none;min-height:32px;padding:3px 7px;color:#e4d4a7;background:#1c3a31;border-color:#746b47;font-size:11px;pointer-events:auto}
+.menu-open #ftue,.arena:has(#mechanism:not([hidden])) #ftue,body:has(#paper-reader[open]) #ftue{display:none}
+.play:has(#ftue[data-step="awareness"]:not([hidden])) #awareness,
+.play:has(#ftue[data-step="grate"]:not([hidden])) #cycle{outline:2px solid #e5b969;outline-offset:2px}
+#circuit-feedback{display:block;margin-top:4px;color:#ebc883;font:600 12px/1.2 system-ui}
+@media(any-pointer:coarse) and (orientation:landscape){
+ #ftue{top:5px;left:5px;max-width:min(345px,62%);gap:6px;padding:4px 4px 5px 6px}
+ #ftue-title{font-size:14px}
+ #ftue-copy{font-size:11px;line-height:1.17}
+ #ftue-skip{min-width:42px;min-height:39px;padding:2px 4px}
+ .arena:has(#ftue:not([hidden])) #mobile-move-tip{visibility:hidden}
+ .hud-rail:has(#lead-body:not([hidden]))+.arena #ftue{visibility:hidden}
+ .arena:has(#ftue[data-step="crouch"]:not([hidden])) #crouch{outline:2px solid #e5b969;outline-offset:2px}
+ body[data-level="2"] #ftue[data-step="locker"]{left:auto;right:5px;border-left-width:1px;border-right:3px solid #dfb76b}
+ body[data-level="2"] #ftue[data-step="locker"] #ftue-skip{order:-1}
+}
+
+#phase-objective{position:absolute;left:50%;top:50%;z-index:1;transform:translate(-50%,-50%);box-sizing:border-box;width:max-content;max-width:min(460px,72%);min-width:min(240px,60%);display:flex;align-items:center;gap:12px;padding:11px 16px;color:var(--cream);isolation:isolate;clip-path:var(--cut);background:linear-gradient(125deg,#ffe09b,#a47830 47%,#4f8772 75%,#dfad55);pointer-events:none}
+#phase-objective::before{content:'';position:absolute;inset:1px;z-index:-1;clip-path:var(--cut);background:#0a211cee}
+#phase-objective small{color:var(--gold)}
+#phase-objective strong{display:block;margin-top:2px;font:700 clamp(17px,2.4vw,27px)/1.12 Georgia,serif}
+#phase-objective>.hud-icon{flex:none}
+.menu-open #phase-objective,body:has(#paper-reader[open]) #phase-objective,.arena:has(#mechanism:not([hidden])) #phase-objective{display:none}
+@media(any-pointer:coarse) and (orientation:landscape){
+ #phase-objective{gap:8px;max-width:65%;min-width:min(205px,65%);padding:6px 9px}
+ #phase-objective small{font-size:8px}
+ #phase-objective strong{font-size:clamp(15px,2.5vw,21px)}
+}
+
