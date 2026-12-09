@@ -401,7 +401,7 @@ body:has(#paper-reader[open]) :is(#hint,#interact,.touch){visibility:hidden}
 .route-placeholder{display:grid;place-content:center;padding:clamp(12px,2.2vw,38px);text-align:center;font:700 clamp(13px,1.8vw,28px)/1.25 Georgia,serif}
 #route-shade{display:none}
 #route-card{z-index:2;display:grid;grid-template-rows:minmax(0,1.12fr) auto minmax(0,.52fr) auto minmax(0,.44fr);gap:clamp(3px,1.05dvh,11px);align-items:center;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:clamp(14px,2.8vw,54px) clamp(9px,2.15vw,37px) clamp(9px,2.05vw,36px);text-align:center}
-.route-card-head{position:absolute;top:clamp(5px,.95vw,17px);right:clamp(8px,1.55vw,28px);height:clamp(16px,1.9vw,33px)}
+.route-card-head{position:absolute;z-index:1;top:clamp(5px,.95vw,17px);right:clamp(8px,1.55vw,28px);height:clamp(16px,1.9vw,33px)}
 .route-card-head small{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 #route-card-back{display:grid;place-items:center;border:0;width:max(29px,2.55vw);height:max(25px,2.23vw);padding:0;background:#131e17;color:#e4c489;font:700 clamp(14px,1.7vw,27px)/1 Georgia,serif}
 #route-card-back:where(:hover,:focus-visible){outline:1px solid #d5a556;background:#263323}
@@ -431,6 +431,11 @@ body:has(#paper-reader[open]) :is(#hint,#interact,.touch){visibility:hidden}
 @media(orientation:landscape) and (max-height:320px){
  #route-card{padding-top:17px}
  #route-card-goal p{line-height:1.06}
+}
+@media(any-pointer:coarse) and (orientation:landscape){
+ #route-card{padding-top:42px}
+ .route-card-head{top:3px;right:7px}
+ #route-card-back{width:42px;height:37px}
 }
 @media(max-height:480px){
  #paper-reader[data-kind=route-sheet] .paper-page{display:grid;grid-template-columns:minmax(0,1fr) minmax(74px,105px);column-gap:12px;padding-top:12px;padding-bottom:10px}
