@@ -1,10 +1,22 @@
 "use strict";
 const el=id=>document.getElementById(id),canvas=document.querySelector('canvas');
 let ctx=canvas.getContext('2d',{alpha:false});
-const stageNumber=Number(new URLSearchParams(location.search).get('fase'));
-const level=levels.find(stage=>stage.number===stageNumber)||pharmacy;
+const campaignRoute=typeof routeMap==='undefined'?null:routeMap;
+const routeStageAllowed=number=>campaignRoute?Boolean(campaignRoute.stageAllowed(number)):number===pharmacy.number;
+const routeStageUrl=number=>campaignRoute?.stageUrl(number)??('?fase='+number);
+const phaseParams=new URLSearchParams(location.search),phaseParam=phaseParams.get('fase');
+const stageNumber=phaseParam&&/^\d+$/.test(phaseParam)?Number(phaseParam):null;
+const requestedStage=levels.find(stage=>stage.number===stageNumber);
+const level=requestedStage?levels.reduce((unlocked,stage)=>
+ stage.number<=requestedStage.number&&routeStageAllowed(stage.number)?stage:unlocked,pharmacy):pharmacy;
+if(phaseParam!==null&&phaseParam!==String(level.number)){
+ try{history.replaceState(history.state,'',routeStageUrl(level.number)+location.hash)}catch{}
+}
 document.body.dataset.level=String(level.number);
 const game=new Pharmacy(level),keys=new Set(),stick={x:0,y:0},touch={run:false,act:false};
+// The collectible is not one of the yard's four puzzle records.
+const yardRouteSheet=level.number===11&&campaignRoute?{id:2,x:1432,y:320,artX:1431,artY:219}:null;
+let yardRouteSheetTaken=Boolean(yardRouteSheet&&campaignRoute.sheetFound(yardRouteSheet.id)),yardRouteRaster=null;
 const bg=new Image(),actors=new Image();
 let scenery=bg,aiming=false,aimPoint=null;
 let pickerWasPaused=false,lastTone=-1;
@@ -44,7 +56,7 @@ function prop(paint,name,x,y,w,h,units=1){
  paint.drawImage(raster,x-w/2,y-h/2,w,h);paint.imageSmoothingEnabled=smoothing;
 }
 if(cargoStock)artLoads.push(imgLoad(cargoStock,'assets/expedicao.webp'));
-Promise.all(artLoads).then(()=>{scenery=prepareScenery();ready=true;overlay();requestAnimationFrame(loop)}).catch(()=>{el('hint').textContent='Falha ao carregar os desenhos. Reabra a fase com a pasta assets ao lado.'});
+Promise.all(artLoads).then(()=>{scenery=prepareScenery();ready=true;restoreYardRouteSheet();overlay();requestAnimationFrame(loop)}).catch(()=>{el('hint').textContent='Falha ao carregar os desenhos. Reabra a fase com a pasta assets ao lado.'});
 document.title='Passo Morto · '+level.title;
 el('map-title').textContent=level.title;
 el('level-number').textContent='FASE '+String(level.number).padStart(2,'0');
@@ -70,12 +82,6 @@ if(level.challenge){
  document.querySelector('.cross').textContent=level.challenge.mark;
  canvas.setAttribute('aria-label',level.title+'. '+(level.investigation?.intro??level.challenge.brief));
  el('clock').hidden=false;
-}
-for(const stage of levels){
- const a=document.createElement('a');a.href='?fase='+stage.number;
- a.textContent=String(stage.number).padStart(2,'0')+' · '+stage.title;
- if(stage===level)a.setAttribute('aria-current','page');
- el('level-list').append(a);
 }
 const screenButton=el('fullscreen'),screenFeedback=el('screen-feedback');
 const canFullscreen=()=>Boolean(document.fullscreenEnabled)&&typeof document.documentElement.requestFullscreen==='function';
@@ -338,9 +344,31 @@ function putPaperAway(){
 }
 el('put-paper-away').onclick=putPaperAway;
 reader.addEventListener('cancel',e=>{e.preventDefault();putPaperAway()});
+function nearbyAction(){
+ const native=game.nearbyMechanism;
+ if(native)return native;
+ return yardRouteSheet&&!yardRouteSheetTaken&&!game.mechanism&&!game.reading&&!game.grip&&!game.service&&
+  !game.canAction&&game.outcome==='play'&&game.canReach(yardRouteSheet)?'yardRouteSheet':null;
+}
+function yardRoutePage(){
+ if(!yardRouteRaster){
+  yardRouteRaster=document.createElement('canvas');yardRouteRaster.width=44;yardRouteRaster.height=34;
+  paintYardRoutePaper(yardRouteRaster.getContext('2d'),22,17);
+ }
+ return {kind:'route-sheet',title:'Mapa da rota de fuga',raster:yardRouteRaster,
+  body:'A rota segue além dos trilhos. A folha fica no diário, e a descoberta aparece na Rota de fuga.'};
+}
+function restoreYardRouteSheet(){
+ if(ready&&yardRouteSheetTaken)rememberClue(yardRoutePage());
+}
 function operate(){
  if(paused||!ready||game.outcome!=='play')return;
- if(game.nearbyMechanism){
+ const target=nearbyAction();
+ if(target==='yardRouteSheet'){
+  campaignRoute.findSheet(yardRouteSheet.id);
+  yardRouteSheetTaken=true;
+  game.reading=yardRoutePage();
+ }else if(target){
   game.operate();
   if(cargoStock&&game.challengeState.sent!==paintedShipment)refreshCargo();
   if(game.mechanism==='luggage'){
@@ -369,7 +397,7 @@ function toggleAim(){
  aiming=!aiming;aimPoint=null;canvas.focus();
 }
 function useNearby(){
- if(game.heldCan&&(aiming||!game.nearbyMechanism))toggleAim();else operate();
+ if(game.heldCan&&(aiming||!nearbyAction()))toggleAim();else operate();
 }
 el('interact').onclick=()=>{if(game.grip)defend();else useNearby()};el('pin').onclick=operate;
 function leaveMechanism(){game.leaveMechanism();canvas.focus({preventScroll:true})}
@@ -402,7 +430,7 @@ function pinThumbnail(pin){
  return tile;
 }
 function mechanismHud(){
- const target=game.nearbyMechanism,kind=game.mechanism;
+ const target=nearbyAction(),kind=game.mechanism;
  const enabled=!paused&&game.outcome==='play';
  const canDefend=Boolean(game.grip)&&game.hasFlare;
  if(!enabled||game.grip||kind||!game.heldCan){aiming=false;aimPoint=null}
@@ -421,6 +449,7 @@ function mechanismHud(){
  if(target==='railSignal')interactLabel=game.challengeState.signalAt==null?'Pedir passagem · E':'Erguer sinal · E';
  if(target==='routeLever')interactLabel='Travar freio · E';
  if(target==='luggageKey')interactLabel='Pegar chave · E';
+ if(target==='yardRouteSheet')interactLabel='Recolher mapa · E';
  if(canAction&&(aiming||!target)){
   const name=canAction.kind==='bottle'?'garrafa':'latinha';
   interactLabel=aiming?'Cancelar mira · Q':game.heldCan?'Mirar '+name+' · Q':'Pegar '+name+' · E';
@@ -429,7 +458,7 @@ function mechanismHud(){
  const usable=Boolean(target||canAction||game.grip);
  el('mobile-use').classList.toggle('available',usable);
  const label=game.grip?'Soltar':!usable?'Interagir':aiming?'Cancelar':target==='railSignal'?
-  (game.challengeState.signalAt==null?'Pedir passagem':'Erguer sinal'):interactLabel.split(' ')[0];
+  (game.challengeState.signalAt==null?'Pedir passagem':'Erguer sinal'):target==='yardRouteSheet'?'Pegar mapa':interactLabel.split(' ')[0];
  setLabel('use-label',label);
  el('mobile-use').setAttribute('aria-label',game.grip?'Segure para se soltar':usable?interactLabel.split(' · ')[0]:'Interagir');
  el('mobile-flare').hidden=!game.grip;el('mobile-flare').disabled=!canDefend;
@@ -706,15 +735,23 @@ el('sound').onclick=async()=>{
  }finally{button.disabled=false;syncRoomAudio()}
 };
 function clearInput(){aiming=false;aimPoint=null;keys.clear();resetTouch();releaseEscapeInput()}
+const endRouteButton=campaignRoute?(el('route-after-phase')??document.createElement('button')):null;
+if(endRouteButton&&!endRouteButton.parentElement){
+ endRouteButton.id='route-after-phase';endRouteButton.type='button';endRouteButton.className='secondary';
+ endRouteButton.textContent='Rota de fuga';endRouteButton.hidden=true;el('retry').before(endRouteButton);
+}
 function overlay(){
  syncRoomAudio();syncDrum();
  const end=game.outcome!=='play';
  if(game.outcome==='won')ftue?.dismiss();
  renderFtue();
  document.body.classList.toggle('menu-open',paused||end);
- el('pause').setAttribute('aria-label',paused?'Continuar':'Pausar');
- el('cover').classList.toggle('choosing-phase',choosing);
- el('cover').hidden=!paused&&!end;if(el('cover').hidden)return;
+ el('pause').setAttribute('aria-label',choosing?'Voltar à fase':paused?'Continuar':'Pausar');
+ el('cover').hidden=choosing||(!paused&&!end);
+ if(endRouteButton)endRouteButton.hidden=choosing||!end;
+ campaignRoute?.setOpen(choosing,level.number);
+ if(choosing){clearInput();return}
+ if(el('cover').hidden)return;
  clearInput();el('coverTitle').textContent=end?(game.outcome==='won'?'Você saiu.':'A horda te pegou.'):'Em pausa';
  const lossControl=matchMedia('(any-pointer:coarse)').matches
   ?'Se for agarrada, segure “Soltar” para escapar ou toque em “Sinal.” para disparar o sinalizador.'
@@ -731,23 +768,17 @@ function overlay(){
  if(game.outcome==='won'&&!next)el('coverTitle').textContent='Linha liberada!';
  if(briefing){el('coverTitle').textContent=level.title;el('detail').textContent=(level.investigation?.intro??level.challenge.brief)+' Depois de '+ROOM_WAKE_TIME/60+' minutos, os zumbis começam a acordar sozinhos. Você ainda pode resolver as pistas e sair.'}
  else if(phoneEntry){el('coverTitle').textContent=level.title;el('detail').textContent='Arraste no chão para andar. Use os botões à direita para agir.'}
- if(choosing){
-  el('coverTitle').textContent='Escolher fase';
-  el('detail').textContent=(!end&&!briefing?'Ao escolher uma fase, você começa uma nova tentativa. Voltar mantém a atual. ':'')+
-   'Ganhe uma estrela por sair, uma por evitar agarrões e uma por despertar até dois zumbis. O melhor resultado libera dicas na fase seguinte.';
- }
- if(choosing)Array.from(el('level-list').children).forEach((link,i)=>{
-  const st=levels[i],best=campaign.best(st.number);
-  link.textContent=String(st.number).padStart(2,'0')+' · '+st.title+(best?' · '+'★'.repeat(best):'');
- });
- el('level-list').hidden=!choosing;
- el('other').hidden=choosing||briefing||!next||game.outcome!=='won';
- if(next){el('other').href='?fase='+next.number;el('other').textContent='Avançar · '+next.title+' →'}
- el('resume').hidden=end&&!choosing;el('resume').textContent=choosing?'Voltar':phoneEntry?'Jogar':briefing?'Entrar na fase':'Continuar';
- el('retry').hidden=phoneEntry||briefing||choosing;el('retry').textContent=end?'Tentar de novo':'Recomeçar';
+ el('other').hidden=briefing||!next||game.outcome!=='won'||!routeStageAllowed(next.number);
+ if(next){el('other').href=routeStageUrl(next.number);el('other').textContent='Avançar · '+next.title+' →'}
+ el('resume').hidden=end;el('resume').textContent=phoneEntry?'Jogar':briefing?'Entrar na fase':'Continuar';
+ el('retry').hidden=phoneEntry||briefing;el('retry').textContent=end?'Tentar de novo':'Recomeçar';
 }
 function pause(){
- if(choosing){choosing=false;paused=pickerWasPaused;previous=0;overlay();if(!paused)canvas.focus();return}
+ if(choosing){
+  choosing=false;paused=pickerWasPaused;previous=0;overlay();
+  const focus=!paused&&game.outcome==='play'?canvas:!el('resume').hidden?el('resume'):el('retry');
+  focus.focus({preventScroll:true});return;
+ }
  if(game.outcome==='play'){paused=!paused;phoneEntry=false;briefing=false;previous=0;overlay();if(!paused)canvas.focus()}
 }
 function startOrPause(e){
@@ -758,9 +789,17 @@ function startOrPause(e){
  }
  pause();
 }
-el('choose').onclick=()=>{if(choosing){pause();return}pickerWasPaused=paused;choosing=true;paused=true;overlay()};
+el('choose').hidden=!campaignRoute;
+function openRoute(){
+ if(!campaignRoute)return;
+ if(choosing){pause();return}
+ pickerWasPaused=paused;choosing=true;paused=true;overlay();
+}
+el('choose').onclick=openRoute;
+if(endRouteButton)endRouteButton.onclick=openRoute;
+if(campaignRoute?.closeButton)campaignRoute.closeButton.onclick=pause;
 el('pause').onclick=startOrPause;el('resume').onclick=startOrPause;
-el('retry').onclick=()=>{game.reset();phaseStartShown=false;ftue?.reset();resetHint();if(cargoStock)refreshCargo();else if(level.photos||luggageDetail||level.challenge?.signal)scenery=prepareScenery();phoneEntry=false;briefing=false;choosing=false;paused=false;previous=0;overlay();canvas.focus()};
+el('retry').onclick=()=>{game.reset();restoreYardRouteSheet();phaseStartShown=false;ftue?.reset();resetHint();if(cargoStock)refreshCargo();else if(level.photos||luggageDetail||level.challenge?.signal)scenery=prepareScenery();phoneEntry=false;briefing=false;choosing=false;paused=false;previous=0;overlay();canvas.focus()};
 window.addEventListener('blur',()=>{clearInput();if(autoFullscreenPending&&!document.hidden)return;if(ready&&game.elapsed>0&&!paused&&game.outcome==='play'){paused=true;overlay()}});
 const accepted=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyA','KeyS','KeyD','ShiftLeft','ShiftRight','Space','KeyE'];
 window.addEventListener('keydown',e=>{
@@ -770,6 +809,7 @@ window.addEventListener('keydown',e=>{
   return;
  }
  if(e.code==='Escape'&&!e.repeat){
+  if(choosing){e.preventDefault();pause();return}
   if(aiming){toggleAim();return}
   if(!paused&&(game.mechanism||game.service?.kind==='fuse'))leaveMechanism();else pause();return
  }
@@ -778,7 +818,7 @@ window.addEventListener('keydown',e=>{
   e.preventDefault();if(!e.repeat)stealthAction(e.code==='KeyC'?'crouch':'whistle');return
  }
  if(!paused&&e.code==='KeyQ'){if(!e.repeat)toggleAim();e.preventDefault();return}
- if(!paused&&!game.grip&&(game.nearbyMechanism||game.nearbyCan)&&e.code==='KeyE'){e.preventDefault();if(!e.repeat)operate();return}
+ if(!paused&&!game.grip&&(nearbyAction()||game.nearbyCan)&&e.code==='KeyE'){e.preventDefault();if(!e.repeat)operate();return}
  if(!paused&&e.code==='KeyF'){e.preventDefault();if(!e.repeat)defend();return}
  if(!paused&&(game.mechanism==='challenge'||game.mechanism==='override'||game.mechanism==='match')&&/^Digit[1-6]$/.test(e.code)){
   e.preventDefault();if(!e.repeat)trialAction(Number(e.code.slice(-1))-1);return
@@ -864,7 +904,7 @@ function stealthAction(action){
 function performTouchAction(id){
  if(!canUsePad())return;
  if(id==='mobile-use'){
-  if(!game.grip&&(game.nearbyMechanism||game.heldCan||game.nearbyCan))useNearby();
+  if(!game.grip&&(nearbyAction()||game.heldCan||game.nearbyCan))useNearby();
  }else if(id==='mobile-flare')defend();
  else if(id==='crouch'||id==='whistle')stealthAction(id);
 }
@@ -1532,10 +1572,18 @@ function drawWorkshopGate(){
  }
  ctx.restore();
 }
+function paintYardRoutePaper(paint,x,y){
+ paint.save();paint.translate(x,y);paint.rotate(-.12);
+ prop(paint,'card',0,0,38,28);
+ paint.fillStyle='#5b432c';paint.font='bold 8px monospace';
+ paint.textAlign='center';paint.textBaseline='middle';paint.fillText('MAPA',0,-4);
+ paint.restore();
+}
 function drawMission(){
  if(workshopArt)drawWorkshopGate();
  const p=level.challenge;
  if(p.signal)drawRailSignal();
+ if(yardRouteSheet&&!yardRouteSheetTaken)paintYardRoutePaper(ctx,yardRouteSheet.artX,yardRouteSheet.artY);
  if(p.wheel&&game.powered)drawBaggageShutter();
  if(voltageCard)drawVoltagePocket();
  if(p.drawers)drawArchiveSafe();
