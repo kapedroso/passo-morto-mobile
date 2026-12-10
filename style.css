@@ -487,3 +487,13 @@ body:has(#lead-body:not([hidden])) #ftue{visibility:hidden}
 }
 @media(prefers-reduced-motion:reduce){.noise-needle{transition:none}}
 
+@media(any-pointer:coarse) and (orientation:landscape){
+ #lamp-stick{position:absolute;right:calc(max(8px,env(safe-area-inset-right)) + 133px);bottom:64px;width:62px;height:62px;display:grid;place-items:center;border-radius:50%;border:1px solid #e8cea382;background:#151f1d68;box-shadow:0 0 0 1px #0a171c42;pointer-events:auto;touch-action:none;-webkit-tap-highlight-color:transparent}
+ #lamp-stick i{position:relative;display:grid;place-items:center;width:26px;height:26px;border:1px solid #efd5a984;border-radius:50%;background:#2d493acc;pointer-events:none}
+ #lamp-stick i::after{content:'';width:20px;height:14px;background:url(assets/efeitos/lanterna-nativa.png) 0 -14px no-repeat;image-rendering:pixelated}
+ #lamp-stick span{position:absolute;bottom:4px;color:#fff3d6;font:650 9px/1.1 system-ui,sans-serif;text-shadow:0 1px 2px #111,0 0 3px #111;pointer-events:none}
+ #lamp-stick.held{border-color:#ffdc91;background:#243328ae}
+ #lamp-stick.held span{visibility:hidden}
+ body[data-level='10'] #lamp-stick{right:calc(max(8px,env(safe-area-inset-right)) + 131px)}
+}
+

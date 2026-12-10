@@ -337,7 +337,7 @@ function ftueLesson(step,touchUi,noticed){
  }[step];
  if(can)return can;
  if(level.number===1)return {
-  walk:[1,'Primeiros passos',touchUi?'Arraste no chão. A lanterna revela só a direção em que você olha.':'Use WASD ou as setas. Vire para iluminar o caminho.'],
+  walk:[1,'Primeiros passos',touchUi?'Arraste no chão para andar. Com o outro dedo, use o analógico Lanterna à direita para iluminar o caminho.':'Use WASD ou as setas para andar. Mova o mouse sobre a sala para mirar a lanterna.'],
   flashlight:[2,'A lanterna apagou',touchUi?'Toque em Bater na lanterna. O tapa faz um ruído baixo.':'Aperte L para bater na lanterna. O tapa faz um ruído baixo.'],
   run:[3,'Experimente correr',touchUi?'Arraste e segure Correr. Compare o ponteiro do ruído com o de andar.':'Ande segurando Shift. Compare o ponteiro do ruído com o de andar.'],
   crouch:[4,'Abaixe-se',stop+(touchUi?'Toque em Abaixar antes de passar pelos corpos.':'Pressione C para abaixar antes de passar pelos corpos.')],
@@ -852,7 +852,7 @@ el('sound').onclick=async()=>{
   el('sound-state').textContent='OFF';button.setAttribute('aria-pressed','false');button.setAttribute('aria-label','Ativar som');
  }finally{button.disabled=false;syncRoomAudio()}
 };
-function clearInput(){aiming=false;aimPoint=null;keys.clear();resetTouch();releaseEscapeInput()}
+function clearInput(){aiming=false;aimPoint=null;lampMousePoint=null;keys.clear();resetTouch();releaseEscapeInput()}
 let scoreElapsed=0,scoreSince=null,scoredResult=null,scoreLesson='';
 function scoreClock(){
  const now=performance.now();
@@ -901,7 +901,7 @@ function overlay(){
  if(game.outcome==='lockdown'){el('coverTitle').textContent='Bloqueio total';el('detail').textContent='O minuto acabou. A trava de emergência selou a saída.'}
  if(game.outcome==='won'&&!next)el('coverTitle').textContent='Linha liberada!';
  if(briefing){el('coverTitle').textContent=level.title;el('detail').textContent=(level.investigation?.intro??level.challenge.brief)+' Depois de '+ROOM_WAKE_TIME/60+' minutos, os zumbis começam a acordar sozinhos. Você ainda pode resolver as pistas e sair.'}
- else if(phoneEntry){el('coverTitle').textContent=level.title;el('detail').textContent='Arraste no chão para andar. Use os botões à direita para agir.'}
+ else if(phoneEntry){el('coverTitle').textContent=level.title;el('detail').textContent='Arraste no chão para andar. Use o analógico à direita para mirar a lanterna.'}
  el('other').hidden=briefing||!next||game.outcome!=='won'||!routeStageAllowed(next.number);
  if(next){el('other').href=routeStageUrl(next.number);el('other').textContent='Avançar · '+next.title+' →'}
  el('resume').hidden=end;el('resume').textContent=phoneEntry?'Jogar':briefing?'Entrar na fase':'Continuar';
@@ -935,7 +935,7 @@ el('choose').onclick=openRoute;
 if(endRouteButton)endRouteButton.onclick=openRoute;
 if(campaignRoute?.closeButton)campaignRoute.closeButton.onclick=pause;
 el('pause').onclick=startOrPause;el('resume').onclick=startOrPause;
-el('retry').onclick=()=>{game.reset();scoreElapsed=0;scoreSince=null;scoredResult=null;scoreLesson='';noiseReadout=0;restoreYardRouteSheet();phaseStartShown=false;ftue?.reset();resetHint();if(cargoStock)refreshCargo();else if(level.photos||luggageDetail||level.challenge?.signal)scenery=prepareScenery();phoneEntry=false;briefing=false;choosing=false;paused=false;previous=0;overlay();canvas.focus()};
+el('retry').onclick=()=>{game.reset();lampAngle=null;scoreElapsed=0;scoreSince=null;scoredResult=null;scoreLesson='';noiseReadout=0;restoreYardRouteSheet();phaseStartShown=false;ftue?.reset();resetHint();if(cargoStock)refreshCargo();else if(level.photos||luggageDetail||level.challenge?.signal)scenery=prepareScenery();phoneEntry=false;briefing=false;choosing=false;paused=false;previous=0;overlay();canvas.focus()};
 window.addEventListener('blur',()=>{clearInput();previous=0;if(autoFullscreenPending&&!document.hidden)return;if(ready&&game.elapsed>0&&!paused&&coachLayer.hidden&&game.outcome==='play'){paused=true;overlay()}});
 document.addEventListener('visibilitychange',()=>{scoreClock();previous=0;if(document.hidden)clearInput()});
 function tapFlashlight(){
@@ -980,10 +980,10 @@ function groundPoint(event){
  return {x:((event.clientX-box.left)*canvas.width/box.width-tr.e)/tr.a,
   y:((event.clientY-box.top)*canvas.height/box.height-tr.f)/tr.d};
 }
-const pad=el('mobile-controls'),joy=el('stick'),moveTip=el('mobile-move-tip');
+const pad=el('mobile-controls'),joy=el('stick'),moveTip=el('mobile-move-tip'),lampStick=el('lamp-stick');
 const portraitPhone=matchMedia('(any-pointer:coarse) and (orientation:portrait)');
 const rotateNotice=el('rotate-device');
-let movement=null;
+let movement=null,lampDrag=null,lampAngle=null,lampMousePoint=null;
 const heldButtons=new Map();
 function canUsePad(){return ready&&!paused&&coachLayer.hidden&&!portraitPhone.matches&&!game.reading&&!game.mechanism&&game.outcome==='play'}
 function endMovement(){
@@ -994,6 +994,7 @@ function endMovement(){
 }
 function resetTouch(){
  endMovement();
+ endLampDrag();
  for(const [button,id] of heldButtons){
   if(button.hasPointerCapture(id))button.releasePointerCapture(id);
   button.classList.remove('held');
@@ -1010,8 +1011,41 @@ function updateOrientation(){
 portraitPhone.addEventListener('change',updateOrientation);
 rotateNotice.addEventListener('cancel',e=>e.preventDefault());
 updateOrientation();
+function aimLampWithMouse(e){
+ if(canUsePad()&&(e.pointerType==='mouse'||e.pointerType==='pen'))lampMousePoint={clientX:e.clientX,clientY:e.clientY};
+}
+function currentLampAngle(x,y){
+ if(lampMousePoint&&canUsePad()){
+  const target=groundPoint(lampMousePoint),dx=target.x-x,dy=target.y-y;
+  if(Math.hypot(dx,dy)>8)lampAngle=Math.atan2(dy,dx);
+ }
+ return lampAngle;
+}
+function endLampDrag(){
+ if(!lampDrag)return;
+ const {id}=lampDrag;lampDrag=null;lampStick.classList.remove('held');lampStick.firstElementChild.style.transform='';
+ if(lampStick.hasPointerCapture(id))lampStick.releasePointerCapture(id);
+}
+function aimLampWithStick(e){
+ if(lampDrag?.id!==e.pointerId)return;
+ const dx=e.clientX-lampDrag.x,dy=e.clientY-lampDrag.y,d=Math.hypot(dx,dy),r=Math.min(18,d);
+ if(d>6){lampMousePoint=null;lampAngle=Math.atan2(dy,dx)}
+ lampStick.firstElementChild.style.transform=d>6?'translate('+dx/d*r+'px,'+dy/d*r+'px)':'';
+}
+lampStick.addEventListener('pointerdown',e=>{
+ if(!canUsePad()||lampDrag||e.pointerType!=='touch'||e.button!==0)return;
+ if(ftue)ftueInput='touch';
+ const box=lampStick.getBoundingClientRect();
+ lampDrag={id:e.pointerId,x:box.left+box.width/2,y:box.top+box.height/2};
+ lampStick.setPointerCapture(e.pointerId);lampStick.classList.add('held');
+ aimLampWithStick(e);e.preventDefault();
+});
+lampStick.addEventListener('pointermove',aimLampWithStick);
+for(const event of ['pointerup','pointercancel','lostpointercapture'])lampStick.addEventListener(event,e=>{if(lampDrag?.id===e.pointerId)endLampDrag()});
+canvas.addEventListener('pointerenter',aimLampWithMouse);
 canvas.addEventListener('pointerdown',e=>{
  if(!canUsePad()||e.button!==0)return;
+ aimLampWithMouse(e);
  if(ftue&&e.pointerType==='touch')ftueInput='touch';
  if(e.pointerType==='touch'&&movement?.id===e.pointerId)return;
  canvas.focus({preventScroll:true});
@@ -1028,6 +1062,7 @@ canvas.addEventListener('pointerdown',e=>{
  canvas.setPointerCapture(e.pointerId);e.preventDefault();
 });
 canvas.addEventListener('pointermove',e=>{
+ aimLampWithMouse(e);
  if(movement?.id!==e.pointerId){if(aiming)aimPoint=groundPoint(e);return}
  const dx=e.clientX-movement.x,dy=e.clientY-movement.y,d=Math.hypot(dx,dy);
  // Ignore sensor jitter, then start just above the movement threshold in tick.
@@ -1039,7 +1074,7 @@ canvas.addEventListener('pointermove',e=>{
 for(const event of ['pointerup','pointercancel','lostpointercapture']){
  canvas.addEventListener(event,e=>{if(movement?.id===e.pointerId)endMovement()});
 }
-canvas.addEventListener('pointerleave',()=>{aimPoint=null});
+canvas.addEventListener('pointerleave',e=>{aimPoint=null;if(e.pointerType!=='touch')lampMousePoint=null});
 function stealthAction(action){
  if(!ready||paused)return;
  if(action==='crouch')game.toggleCrouch();else game.whistle();
@@ -1343,24 +1378,33 @@ function flashlightPose({f,face,service,yard}){
  if(!flashlightLayout||!flashlightArt.naturalWidth)return null;
  const p=game.player;
  const busy=yard||service||game.grip||game.canAction||game.heldCan||game.flareFlash?.age<.28||p.shoveFinish;
- const reg=!busy&&flashlightLayout.frames[f],view=reg?.view??p.dir,mirror=view==='side'?face:1;
+ const reg=!busy&&flashlightLayout.frames[f],view=reg?.view??p.dir,handMirror=view==='side'?face:1;
  const crouchHand=!busy&&view==='side'&&(f===188?[54,74]:f===172?[57,79]:null);
  // Preserve the palms on the floor (and the existing prop grips) by clipping the light to her bag strap.
  const hand=reg?.hand||crouchHand;
  const [rx,ry]=hand||(view==='side'?[39,p.low>.65?73:58]:[38,p.low>.65?74:60]);
  const [ax,ay]=flashlightLayout.anchor,hx=rx-ax,hy=ry-ay;
- const cell=flashlightLayout.props[view],scale=PLAYER_SCALE;
+ const scale=PLAYER_SCALE;
  const standing=f>=1152||f===0||f===4||f===6||f===-1;
- const x=(standing?p.x:Math.round(p.x))+hx*scale*mirror,y=(standing?p.y:Math.round(p.y))+hy*scale;
- const direction=Math.atan2(cell.aim[1],cell.aim[0]*mirror);
- return {cell,x,y,mirror,reg,crouchHand,held:Boolean(hand),
-  source:{x:x+(cell.lens[0]-cell.grip[0])*scale*mirror,y:y+(cell.lens[1]-cell.grip[1])*scale,direction}};
+ const x=(standing?p.x:Math.round(p.x))+hx*scale*handMirror,y=(standing?p.y:Math.round(p.y))+hy*scale;
+ const direction=currentLampAngle(x,y)??(view==='back'?-Math.PI/2:view==='front'?Math.PI/2:handMirror<0?Math.PI:0);
+ const cos=Math.cos(direction),sin=Math.sin(direction);
+ const lampView=Math.abs(cos)>=Math.abs(sin)?'side':sin<0?'back':'front';
+ const cell=flashlightLayout.props[lampView],mirror=lampView==='side'&&cos<0?-1:1;
+ const rotation=direction-Math.atan2(cell.aim[1],cell.aim[0]*mirror);
+ const dx=(cell.lens[0]-cell.grip[0])*scale*mirror,dy=(cell.lens[1]-cell.grip[1])*scale;
+ const c=Math.cos(rotation),s=Math.sin(rotation);
+ return {cell,x,y,mirror,handMirror,rotation,reg,crouchHand,held:Boolean(hand),
+  source:{x:x+c*dx-s*dy,y:y+s*dx+c*dy,direction}};
 }
 function paintFlashlight(lamp,f){
- const {cell:c,x,y,mirror,reg,crouchHand}=lamp;
+ const {cell:c,x,y,mirror,handMirror,rotation,reg,crouchHand}=lamp;
  const [sx,sy,w,h]=game.flashlight.lit?c.on:c.off,[gx,gy]=c.grip;
- ctx.save();ctx.translate(x,y);ctx.scale(mirror*PLAYER_SCALE,PLAYER_SCALE);
+ ctx.save();ctx.translate(x,y);ctx.rotate(rotation);ctx.scale(mirror*PLAYER_SCALE,PLAYER_SCALE);
  ctx.drawImage(flashlightArt,sx,sy,w,h,-gx,-gy,w,h);
+ ctx.restore();
+ if(!reg?.fingers&&!crouchHand)return;
+ ctx.save();ctx.translate(x,y);ctx.scale(handMirror*PLAYER_SCALE,PLAYER_SCALE);
  if(reg?.fingers&&flashlightFingers.naturalWidth){
   const [u,v,fw,fh,left,top]=reg.fingers;
   ctx.drawImage(flashlightFingers,u,v,fw,fh,left-reg.hand[0],top-reg.hand[1],fw,fh);
