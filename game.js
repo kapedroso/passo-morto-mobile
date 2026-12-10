@@ -337,7 +337,7 @@ function ftueLesson(step,touchUi,noticed){
  }[step];
  if(can)return can;
  if(level.number===1)return {
-  walk:[1,'Primeiros passos',touchUi?'Arraste no chão para andar. Com o outro dedo, use o analógico Lanterna à direita para iluminar o caminho.':'Use WASD ou as setas para andar. Mova o mouse sobre a sala para mirar a lanterna.'],
+  walk:[1,'Primeiros passos',touchUi?'Arraste no chão para andar. A luz acompanha você. Os zumbis que você iluminar vão continuar à vista.':'Use WASD ou as setas para andar. A luz acompanha você. Os zumbis que você iluminar vão continuar à vista.'],
   flashlight:[2,'A lanterna apagou',touchUi?'Toque em Bater na lanterna. O tapa faz um ruído baixo.':'Aperte L para bater na lanterna. O tapa faz um ruído baixo.'],
   run:[3,'Experimente correr',touchUi?'Arraste e segure Correr. Compare o ponteiro do ruído com o de andar.':'Ande segurando Shift. Compare o ponteiro do ruído com o de andar.'],
   crouch:[4,'Abaixe-se',stop+(touchUi?'Toque em Abaixar antes de passar pelos corpos.':'Pressione C para abaixar antes de passar pelos corpos.')],
@@ -852,7 +852,7 @@ el('sound').onclick=async()=>{
   el('sound-state').textContent='OFF';button.setAttribute('aria-pressed','false');button.setAttribute('aria-label','Ativar som');
  }finally{button.disabled=false;syncRoomAudio()}
 };
-function clearInput(){aiming=false;aimPoint=null;lampMousePoint=null;keys.clear();resetTouch();releaseEscapeInput()}
+function clearInput(){aiming=false;aimPoint=null;keys.clear();resetTouch();releaseEscapeInput()}
 let scoreElapsed=0,scoreSince=null,scoredResult=null,scoreLesson='';
 function scoreClock(){
  const now=performance.now();
@@ -901,7 +901,7 @@ function overlay(){
  if(game.outcome==='lockdown'){el('coverTitle').textContent='Bloqueio total';el('detail').textContent='O minuto acabou. A trava de emergência selou a saída.'}
  if(game.outcome==='won'&&!next)el('coverTitle').textContent='Linha liberada!';
  if(briefing){el('coverTitle').textContent=level.title;el('detail').textContent=(level.investigation?.intro??level.challenge.brief)+' Depois de '+ROOM_WAKE_TIME/60+' minutos, os zumbis começam a acordar sozinhos. Você ainda pode resolver as pistas e sair.'}
- else if(phoneEntry){el('coverTitle').textContent=level.title;el('detail').textContent='Arraste no chão para andar. Use o analógico à direita para mirar a lanterna.'}
+ else if(phoneEntry){el('coverTitle').textContent=level.title;el('detail').textContent='Arraste no chão para andar. A luz acompanha você. Use os botões à direita para agir.'}
  el('other').hidden=briefing||!next||game.outcome!=='won'||!routeStageAllowed(next.number);
  if(next){el('other').href=routeStageUrl(next.number);el('other').textContent='Avançar · '+next.title+' →'}
  el('resume').hidden=end;el('resume').textContent=phoneEntry?'Jogar':briefing?'Entrar na fase':'Continuar';
@@ -935,7 +935,7 @@ el('choose').onclick=openRoute;
 if(endRouteButton)endRouteButton.onclick=openRoute;
 if(campaignRoute?.closeButton)campaignRoute.closeButton.onclick=pause;
 el('pause').onclick=startOrPause;el('resume').onclick=startOrPause;
-el('retry').onclick=()=>{game.reset();lampAngle=null;scoreElapsed=0;scoreSince=null;scoredResult=null;scoreLesson='';noiseReadout=0;restoreYardRouteSheet();phaseStartShown=false;ftue?.reset();resetHint();if(cargoStock)refreshCargo();else if(level.photos||luggageDetail||level.challenge?.signal)scenery=prepareScenery();phoneEntry=false;briefing=false;choosing=false;paused=false;previous=0;overlay();canvas.focus()};
+el('retry').onclick=()=>{game.reset();scoreElapsed=0;scoreSince=null;scoredResult=null;scoreLesson='';noiseReadout=0;restoreYardRouteSheet();phaseStartShown=false;ftue?.reset();resetHint();if(cargoStock)refreshCargo();else if(level.photos||luggageDetail||level.challenge?.signal)scenery=prepareScenery();phoneEntry=false;briefing=false;choosing=false;paused=false;previous=0;overlay();canvas.focus()};
 window.addEventListener('blur',()=>{clearInput();previous=0;if(autoFullscreenPending&&!document.hidden)return;if(ready&&game.elapsed>0&&!paused&&coachLayer.hidden&&game.outcome==='play'){paused=true;overlay()}});
 document.addEventListener('visibilitychange',()=>{scoreClock();previous=0;if(document.hidden)clearInput()});
 function tapFlashlight(){
@@ -980,10 +980,10 @@ function groundPoint(event){
  return {x:((event.clientX-box.left)*canvas.width/box.width-tr.e)/tr.a,
   y:((event.clientY-box.top)*canvas.height/box.height-tr.f)/tr.d};
 }
-const pad=el('mobile-controls'),joy=el('stick'),moveTip=el('mobile-move-tip'),lampStick=el('lamp-stick');
+const pad=el('mobile-controls'),joy=el('stick'),moveTip=el('mobile-move-tip');
 const portraitPhone=matchMedia('(any-pointer:coarse) and (orientation:portrait)');
 const rotateNotice=el('rotate-device');
-let movement=null,lampDrag=null,lampAngle=null,lampMousePoint=null;
+let movement=null;
 const heldButtons=new Map();
 function canUsePad(){return ready&&!paused&&coachLayer.hidden&&!portraitPhone.matches&&!game.reading&&!game.mechanism&&game.outcome==='play'}
 function endMovement(){
@@ -994,7 +994,6 @@ function endMovement(){
 }
 function resetTouch(){
  endMovement();
- endLampDrag();
  for(const [button,id] of heldButtons){
   if(button.hasPointerCapture(id))button.releasePointerCapture(id);
   button.classList.remove('held');
@@ -1011,41 +1010,8 @@ function updateOrientation(){
 portraitPhone.addEventListener('change',updateOrientation);
 rotateNotice.addEventListener('cancel',e=>e.preventDefault());
 updateOrientation();
-function aimLampWithMouse(e){
- if(canUsePad()&&(e.pointerType==='mouse'||e.pointerType==='pen'))lampMousePoint={clientX:e.clientX,clientY:e.clientY};
-}
-function currentLampAngle(x,y){
- if(lampMousePoint&&canUsePad()){
-  const target=groundPoint(lampMousePoint),dx=target.x-x,dy=target.y-y;
-  if(Math.hypot(dx,dy)>8)lampAngle=Math.atan2(dy,dx);
- }
- return lampAngle;
-}
-function endLampDrag(){
- if(!lampDrag)return;
- const {id}=lampDrag;lampDrag=null;lampStick.classList.remove('held');lampStick.firstElementChild.style.transform='';
- if(lampStick.hasPointerCapture(id))lampStick.releasePointerCapture(id);
-}
-function aimLampWithStick(e){
- if(lampDrag?.id!==e.pointerId)return;
- const dx=e.clientX-lampDrag.x,dy=e.clientY-lampDrag.y,d=Math.hypot(dx,dy),r=Math.min(18,d);
- if(d>6){lampMousePoint=null;lampAngle=Math.atan2(dy,dx)}
- lampStick.firstElementChild.style.transform=d>6?'translate('+dx/d*r+'px,'+dy/d*r+'px)':'';
-}
-lampStick.addEventListener('pointerdown',e=>{
- if(!canUsePad()||lampDrag||e.pointerType!=='touch'||e.button!==0)return;
- if(ftue)ftueInput='touch';
- const box=lampStick.getBoundingClientRect();
- lampDrag={id:e.pointerId,x:box.left+box.width/2,y:box.top+box.height/2};
- lampStick.setPointerCapture(e.pointerId);lampStick.classList.add('held');
- aimLampWithStick(e);e.preventDefault();
-});
-lampStick.addEventListener('pointermove',aimLampWithStick);
-for(const event of ['pointerup','pointercancel','lostpointercapture'])lampStick.addEventListener(event,e=>{if(lampDrag?.id===e.pointerId)endLampDrag()});
-canvas.addEventListener('pointerenter',aimLampWithMouse);
 canvas.addEventListener('pointerdown',e=>{
  if(!canUsePad()||e.button!==0)return;
- aimLampWithMouse(e);
  if(ftue&&e.pointerType==='touch')ftueInput='touch';
  if(e.pointerType==='touch'&&movement?.id===e.pointerId)return;
  canvas.focus({preventScroll:true});
@@ -1062,7 +1028,6 @@ canvas.addEventListener('pointerdown',e=>{
  canvas.setPointerCapture(e.pointerId);e.preventDefault();
 });
 canvas.addEventListener('pointermove',e=>{
- aimLampWithMouse(e);
  if(movement?.id!==e.pointerId){if(aiming)aimPoint=groundPoint(e);return}
  const dx=e.clientX-movement.x,dy=e.clientY-movement.y,d=Math.hypot(dx,dy);
  // Ignore sensor jitter, then start just above the movement threshold in tick.
@@ -1074,7 +1039,7 @@ canvas.addEventListener('pointermove',e=>{
 for(const event of ['pointerup','pointercancel','lostpointercapture']){
  canvas.addEventListener(event,e=>{if(movement?.id===e.pointerId)endMovement()});
 }
-canvas.addEventListener('pointerleave',e=>{aimPoint=null;if(e.pointerType!=='touch')lampMousePoint=null});
+canvas.addEventListener('pointerleave',()=>{aimPoint=null});
 function stealthAction(action){
  if(!ready||paused)return;
  if(action==='crouch')game.toggleCrouch();else game.whistle();
@@ -1181,7 +1146,7 @@ function coatCel(g){
 
  return 1+(Math.floor(g.motion/5)%2);
 }
-function drawZombie(z){
+function drawZombie(z,formOnly=false){
  let f=8+z.pose;
  if(z.phase==='hold')f=game.grip.prone?56+anklePose(game.grip).step:1128+coatCel(game.grip);
  if(z.phase==='hold'&&!game.grip.prone&&game.grip.progress>=.43){
@@ -1203,14 +1168,16 @@ function drawZombie(z){
  }
  if(z.phase==='down'){
   f=z.fellProne||z.age>=.46?11:z.age<.1?28:z.age<.25?19:18;
-  oval(z.x,z.y-7*z.scale,(13+Math.min(z.age,1)*10)*z.scale,6*z.scale,'#501820ba');
+  if(!formOnly)oval(z.x,z.y-7*z.scale,(13+Math.min(z.age,1)*10)*z.scale,6*z.scale,'#501820ba');
  }
- if(z.phase==='stir'){
-  const grounded=Math.min(1,z.age/1.38);
-  oval(z.x,z.y-2*z.scale,(25-14*grounded)*z.scale,2.3*z.scale,'#21182155');
- }else if(f>=8&&f<72)sprite(264+f-8,z.x,z.y,facing,z.scale);
- else if(z.phase==='hold'||z.phase==='recoil')oval(z.x,z.y-2*z.scale,13*z.scale,2.3*z.scale,'#21182155');
- if(z.phase==='hold'&&game.grip?.prone)drawAnkleContact(game.grip,false);
+ if(!formOnly){
+  if(z.phase==='stir'){
+   const grounded=Math.min(1,z.age/1.38);
+   oval(z.x,z.y-2*z.scale,(25-14*grounded)*z.scale,2.3*z.scale,'#21182155');
+  }else if(f>=8&&f<72)sprite(264+f-8,z.x,z.y,facing,z.scale);
+  else if(z.phase==='hold'||z.phase==='recoil')oval(z.x,z.y-2*z.scale,13*z.scale,2.3*z.scale,'#21182155');
+  if(z.phase==='hold'&&game.grip?.prone)drawAnkleContact(game.grip,false);
+ }
  // Register the front sole until the rear heel lands, then keep that heel
  // fixed as the weight transfers. A wall shortens the available step.
  let spriteX=z.x;
@@ -1219,7 +1186,7 @@ function drawZombie(z){
   spriteX=z.recoilX-z.face*Math.min(z.recoilRoom,footRegistration*z.scale);
  }
  if(!zombieArt?.draw(ctx,zombieArt.choose(z),f,spriteX,z.y,facing,z.scale))sprite(f,spriteX,z.y,facing,z.scale);
- if(z.phase==='awake'&&z.trail==='scan'){
+ if(!formOnly&&z.phase==='awake'&&z.trail==='scan'&&zombiesInLight.has(z)){
   ctx.save();ctx.translate(z.x+16*z.scale,z.y-78*z.scale);
   ctx.font='bold 18px monospace';ctx.lineWidth=3;ctx.strokeStyle='#2a2422';ctx.fillStyle='#efd59a';
   ctx.strokeText('?',0,0);ctx.fillText('?',0,0);ctx.restore();
@@ -1387,24 +1354,13 @@ function flashlightPose({f,face,service,yard}){
  const scale=PLAYER_SCALE;
  const standing=f>=1152||f===0||f===4||f===6||f===-1;
  const x=(standing?p.x:Math.round(p.x))+hx*scale*handMirror,y=(standing?p.y:Math.round(p.y))+hy*scale;
- const direction=currentLampAngle(x,y)??(view==='back'?-Math.PI/2:view==='front'?Math.PI/2:handMirror<0?Math.PI:0);
- const cos=Math.cos(direction),sin=Math.sin(direction);
- const lampView=Math.abs(cos)>=Math.abs(sin)?'side':sin<0?'back':'front';
- const cell=flashlightLayout.props[lampView],mirror=lampView==='side'&&cos<0?-1:1;
- const rotation=direction-Math.atan2(cell.aim[1],cell.aim[0]*mirror);
- const dx=(cell.lens[0]-cell.grip[0])*scale*mirror,dy=(cell.lens[1]-cell.grip[1])*scale;
- const c=Math.cos(rotation),s=Math.sin(rotation);
- return {cell,x,y,mirror,handMirror,rotation,reg,crouchHand,held:Boolean(hand),
-  source:{x:x+c*dx-s*dy,y:y+s*dx+c*dy,direction}};
+ return {cell:flashlightLayout.props[view],x,y,mirror:handMirror,reg,crouchHand,held:Boolean(hand)};
 }
 function paintFlashlight(lamp,f){
- const {cell:c,x,y,mirror,handMirror,rotation,reg,crouchHand}=lamp;
+ const {cell:c,x,y,mirror,reg,crouchHand}=lamp;
  const [sx,sy,w,h]=game.flashlight.lit?c.on:c.off,[gx,gy]=c.grip;
- ctx.save();ctx.translate(x,y);ctx.rotate(rotation);ctx.scale(mirror*PLAYER_SCALE,PLAYER_SCALE);
+ ctx.save();ctx.translate(x,y);ctx.scale(mirror*PLAYER_SCALE,PLAYER_SCALE);
  ctx.drawImage(flashlightArt,sx,sy,w,h,-gx,-gy,w,h);
- ctx.restore();
- if(!reg?.fingers&&!crouchHand)return;
- ctx.save();ctx.translate(x,y);ctx.scale(handMirror*PLAYER_SCALE,PLAYER_SCALE);
  if(reg?.fingers&&flashlightFingers.naturalWidth){
   const [u,v,fw,fh,left,top]=reg.fingers;
   ctx.drawImage(flashlightFingers,u,v,fw,fh,left-reg.hand[0],top-reg.hand[1],fw,fh);
@@ -2247,9 +2203,30 @@ function drawSleepingBody(z){
 }
 const touchDisplay=matchMedia('(pointer:coarse)');
 const figureBuffer=document.createElement('canvas');
+const outlineForm=document.createElement('canvas'),outlineRim=document.createElement('canvas');
+const outlineLayer=document.createElement('canvas');
 const mainContext=ctx;
-function paintEntity(entity){
- if(entity===game.player)drawPlayer();else drawZombie(entity);
+function drawSilhouette(z,opacity){
+ const left=Math.floor(z.x-66*z.scale),top=Math.floor(z.y-94*z.scale);
+ const w=Math.ceil(132*z.scale)+2,h=Math.ceil(102*z.scale)+2;
+ for(const b of [outlineForm,outlineRim]){
+  if(b.width<w)b.width=w;
+  if(b.height<h)b.height=h;
+ }
+ const target=ctx,form=outlineForm.getContext('2d'),rim=outlineRim.getContext('2d');
+ form.clearRect(0,0,w,h);form.save();form.translate(-left,-top);form.imageSmoothingEnabled=false;
+ try{ctx=form;drawZombie(z,true)}finally{ctx=target;form.restore()}
+ rim.save();rim.clearRect(0,0,w,h);
+ for(const [x,y] of [[-2,0],[2,0],[0,-2],[0,2]])rim.drawImage(outlineForm,0,0,w,h,x,y,w,h);
+ rim.globalCompositeOperation='source-in';rim.fillStyle='#91a79d';rim.fillRect(0,0,w,h);
+ rim.globalCompositeOperation='destination-out';rim.drawImage(outlineForm,0,0,w,h,0,0,w,h);
+ rim.globalCompositeOperation='destination-over';
+ form.save();form.globalCompositeOperation='source-in';form.fillStyle='#111c20';form.fillRect(0,0,w,h);form.restore();
+ rim.drawImage(outlineForm,0,0,w,h,0,0,w,h);rim.restore();
+ ctx.save();ctx.globalAlpha*=opacity;ctx.drawImage(outlineRim,0,0,w,h,left,top,w,h);ctx.restore();
+}
+function paintEntity(entity,outline=0){
+ if(entity===game.player)drawPlayer();else if(outline)drawSilhouette(entity,outline);else drawZombie(entity);
 }
 function furnitureCutout(piece){
  if(!piece.cutout){
@@ -2260,13 +2237,13 @@ function furnitureCutout(piece){
  }
  return piece.cutout;
 }
-function drawFigure(entity){
+function drawFigure(entity,outline=0){
  const scale=entity===game.player?PLAYER_SCALE:entity.scale;
  const reach=64*scale,height=100*scale;
  const overlaps=foreground.filter(piece=>
   entity.y<piece.depth && entity.y+12*scale>=piece.top && entity.y-height<=piece.bottom &&
   entity.x+reach>=piece.left && entity.x-reach<=piece.right);
- if(!overlaps.length){paintEntity(entity);return}
+ if(!overlaps.length){paintEntity(entity,outline);return}
  if(touchDisplay.matches&&ctx===mainContext){
   // Erase the furniture silhouette only within the sprite's small drawing area.
   const left=Math.floor(entity.x-reach)-2,top=Math.floor(entity.y-height)-2;
@@ -2276,18 +2253,41 @@ function drawFigure(entity){
   const paint=figureBuffer.getContext('2d');paint.clearRect(0,0,w,h);
   paint.save();paint.translate(-left,-top);paint.imageSmoothingEnabled=false;
   try{
-   ctx=paint;paintEntity(entity);
+   ctx=paint;paintEntity(entity,outline);
    paint.globalCompositeOperation='destination-out';
    for(const piece of overlaps)paint.drawImage(furnitureCutout(piece),piece.left-1,piece.top-1);
   }finally{paint.restore();ctx=mainContext}
   ctx.drawImage(figureBuffer,0,0,w,h,left,top,w,h);
   return;
  }
- ctx.save();for(const piece of overlaps)ctx.clip(piece.mask,'evenodd');paintEntity(entity);ctx.restore();
+ ctx.save();for(const piece of overlaps)ctx.clip(piece.mask,'evenodd');paintEntity(entity,outline);ctx.restore();
+}
+const byDepth=(a,b)=>Number(b.phase==='down'&&b.age>=.46)-Number(a.phase==='down'&&a.age>=.46)||a.y-b.y;
+function paintNearbyOutlines(outlines,inView){
+ if(!outlines.size)return;
+ const target=ctx,view=target.getTransform(),{width,height}=target.canvas;
+ if(outlineLayer.width!==width)outlineLayer.width=width;
+ if(outlineLayer.height!==height)outlineLayer.height=height;
+ const paint=outlineLayer.getContext('2d'),shown=[];
+ paint.setTransform(1,0,0,1,0,0);paint.clearRect(0,0,width,height);paint.setTransform(view);paint.imageSmoothingEnabled=false;
+ const sorted=[...new Set([...inView,...outlines.keys(),game.player])].sort(byDepth);
+ try{
+  ctx=paint;
+  for(const entity of sorted){
+   const alpha=outlines.get(entity);
+   if(alpha){drawFigure(entity,alpha);shown.push(entity);continue}
+   // Sprites in front still cover the outline. Use the original alpha, not a rectangular erase.
+   if(!shown.some(z=>Math.abs(z.x-entity.x)<180&&Math.abs(z.y-entity.y)<185))continue;
+   paint.globalCompositeOperation='destination-out';drawFigure(entity);paint.globalCompositeOperation='source-over';
+  }
+ }finally{paint.globalCompositeOperation='source-over';ctx=target}
+ ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(outlineLayer,0,0);ctx.restore();
 }
 const scaledRoom=document.createElement('canvas');
 const landscapeTouch=matchMedia('(any-pointer:coarse) and (orientation:landscape)');
 let scaledSource=null,zombiesInLight=new Set();
+// Zombie identity lasts for a single attempt. Retrying creates fresh entities.
+const discoveredZombies=new WeakSet();
 function drawRoom(scale){
  const density=Math.min(1,scale);
  const width=Math.max(1,Math.round(WORLD_W*density)),height=Math.max(1,Math.round(WORLD_H*density));
@@ -2331,11 +2331,13 @@ function render(){
  if(level===laundry)drawLaundry();
  ctx.imageSmoothingEnabled=false;
  playerFrame=playerFigure();playerLamp=flashlightPose(playerFrame);
- const lit=game.flashlight.lit,beam=stageLighting.compute(level,lit?game.zombies:[],game.player,undefined,playerLamp?.source);
- zombiesInLight=stageLighting.revealed(game.zombies,beam,lit);
- const inView=new Set(zombiesInLight);
+ const lit=game.flashlight.lit,light=stageLighting.compute(level,lit?game.zombies:[],game.player);
+ zombiesInLight=stageLighting.revealed(game.zombies,light,lit);
+ if(!paused&&game.outcome==='play')for(const z of zombiesInLight)discoveredZombies.add(z);
+ const inView=new Set(game.zombies.filter(z=>zombiesInLight.has(z)||discoveredZombies.has(z)));
+ const outlines=stageLighting.nearbySilhouettes(game.zombies,game.player,light,zombiesInLight);
  if(lit){
-  ctx.save();stageLighting.clipBeam(ctx,beam);
+  ctx.save();stageLighting.clipLight(ctx,light);
   ctx.drawImage(bloodLayer,0,0,bloodLayer.width*2,bloodLayer.height*2);ctx.restore();
  }
  if(level.challenge)drawMission();
@@ -2344,9 +2346,9 @@ function render(){
  ctx.globalAlpha=1;ctx.imageSmoothingEnabled=false;for(const c of game.cans)if(c!==game.heldCan&&!c.flight)drawCan(c);
  const attacker=game.grip?.z;
  // Touch and the emergency flare can show the one zombie at contact, never the room beyond it.
- if(attacker)inView.add(attacker);
- if(game.flareFlash?.age<.21)inView.add(game.flareFlash.z);
- const order=[...inView,game.player].sort((a,b)=>Number(b.phase==='down'&&b.age>=.46)-Number(a.phase==='down'&&a.age>=.46)||a.y-b.y);
+ if(attacker){inView.add(attacker);outlines.delete(attacker)}
+ if(game.flareFlash?.age<.21){inView.add(game.flareFlash.z);outlines.delete(game.flareFlash.z)}
+ const order=[...inView,game.player].sort(byDepth);
  for(const entity of order){
   if(entity===attacker)continue;
   if(entity===game.player&&attacker)drawFigure(attacker);
@@ -2367,7 +2369,7 @@ function render(){
   if(entity===game.player&&game.service?.aligned&&['yardSwitch','yardBrake'].includes(game.service.kind))drawYardOperator(game.service,true);
  }
  for(const c of game.cans)if(c.flight)drawCan(c);
- for(const z of inView){
+ for(const z of zombiesInLight){
   if(z.phase!=='sleep'||z.suspicion<=.02||!game.visible(game.player,z,2))continue;
   const w=48,x=Math.round(z.x+18*z.face*z.scale-w/2),y=Math.round(z.y-fallenDepth[z.pose]*z.scale-13);
   ctx.save();ctx.globalAlpha=Math.min(1,z.suspicion*12);
@@ -2377,7 +2379,8 @@ function render(){
   ctx.fillRect(x,y,Math.max(2,Math.round(w*z.suspicion)),6);
   ctx.restore();
  }
- stageLighting.draw(ctx,game,level,beam);
+ stageLighting.draw(ctx,game,level,light);
+ paintNearbyOutlines(outlines,inView);
  for(const wave of game.pulses)noiseArt.draw(ctx,wave);
  if(aiming&&aimPoint){
   ctx.save();ctx.translate(aimPoint.x,aimPoint.y);ctx.strokeStyle=game.canLand(aimPoint)?'#ffe095':'#fc816c';ctx.lineWidth=3;
